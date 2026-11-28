@@ -415,6 +415,20 @@ struct SavedWorkspaceBuilder {
     strips: Vec<SavedStrip>,
 }
 
+/// The window server's list for one workspace, read only to find its floating
+/// windows. A Space that macOS no longer has (or one with no windows) makes
+/// `SLSCopyWindowsWithOptionsAndTags` return nothing; that must not fail the
+/// whole read, or every script handler and `query active` fails with it, which
+/// left every Hyper shortcut dead and Refresh reporting the engine as absent.
+fn floating_read(window_manager: &WindowManager, workspace_id: WorkspaceId) -> Vec<WinID> {
+    window_manager
+        .windows_in_workspace(workspace_id)
+        .unwrap_or_else(|err| {
+            debug!("floating windows of workspace {workspace_id} unreadable: {err}");
+            Vec::new()
+        })
+}
+
 /// The world access [`QueryState::extract`] needs, bundled so callers (the
 /// socket query handler, the embedded Lua runtime) take one parameter instead
 /// of six.
@@ -497,6 +511,9 @@ impl QueryStateParams<'_, '_> {
         })
     }
 
+    // Fallible in shape like `extract`, which shares the script/query plumbing
+    // (`extract_once`); its one failing read is now best effort (`floating_read`).
+    #[allow(clippy::unnecessary_wraps)]
     pub fn extract_window_set(&self) -> crate::errors::Result<WindowSet> {
         use crate::types::windowset::{ColumnSet, DisplaySet, WorkspaceSet};
 
@@ -516,7 +533,7 @@ impl QueryStateParams<'_, '_> {
             let floating_entities = if active_workspace
                 || selected_workspace && active_workspace_id != Some(strip.id())
             {
-                self.window_manager.windows_in_workspace(strip.id())?
+                floating_read(&self.window_manager, strip.id())
             } else {
                 Vec::new()
             };
@@ -714,7 +731,7 @@ impl QueryState for PaneruQueryState {
             let floating = if active_workspace
                 || selected_workspace && active_workspace_id != Some(strip.id())
             {
-                window_manager.windows_in_workspace(strip.id())?
+                floating_read(window_manager, strip.id())
             } else {
                 Vec::new()
             }

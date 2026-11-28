@@ -659,8 +659,12 @@ fn test_query_state_assigns_float_only_to_active_row() {
     assert_eq!(active.windows[0].window_id, 0);
 }
 
+/// Microfish reverses upstream here (0e53930 made this failure propagate): the
+/// read is only for floating windows, and failing the whole state on it took
+/// every script handler and `query active` down with it whenever macOS dropped
+/// a Space the engine still had a strip for. The tiled layout still comes back.
 #[test]
-fn test_query_state_propagates_workspace_query_failure() {
+fn test_query_state_survives_workspace_query_failure() {
     use crate::errors::Error;
     use crate::manager::MockWindowManagerApi;
     use crate::tests::harness::TestHarness;
@@ -676,9 +680,17 @@ fn test_query_state_propagates_workspace_query_failure() {
         .world()
         .insert_resource(WindowManager(Box::new(window_manager)));
 
-    let error = extract_query_state(harness.world()).expect_err("workspace query should fail");
-
-    assert_eq!(error.to_string(), "Generic error: workspace query failed");
+    let state = extract_query_state(harness.world()).expect("state despite the failed read");
+    let active = state
+        .virtual_workspaces
+        .iter()
+        .find(|workspace| workspace.active)
+        .expect("active workspace state");
+    assert_eq!(
+        active.windows.len(),
+        1,
+        "the tiled window is still reported"
+    );
 }
 
 #[test]
@@ -1092,4 +1104,32 @@ fn addressed_focus_reveals_already_focused_window_after_scroll() {
     let frame = after.window(0).unwrap().frame.unwrap();
     assert_eq!(after.focused(), Some(0));
     assert!(frame.x >= 0 && frame.x + frame.width <= TEST_DISPLAY_WIDTH);
+}
+
+/// A Space macOS no longer has makes the window server answer nothing. The
+/// floating-window read is best effort: the state and the window set a script
+/// is handed must still come back, or every Hyper shortcut (a Lua binding)
+/// and `query active` fail with it (seen live 2026-11-28).
+#[cfg(feature = "lua")]
+#[test]
+fn an_unreadable_space_does_not_fail_the_state_reads() {
+    use crate::ecs::state::QueryStateParams;
+    use crate::tests::harness::TestHarness;
+
+    let mut harness = TestHarness::new().with_windows(2);
+    harness.app.update();
+    harness
+        .mock_state
+        .make_workspace_unreadable(TEST_WORKSPACE_ID);
+
+    let set = extract_window_set(harness.world()).expect("window set despite the unreadable Space");
+    assert_eq!(set.displays().len(), 1);
+
+    let world = harness.world();
+    let mut system_state: SystemState<QueryStateParams> = SystemState::new(world);
+    let params = system_state.get(world).expect("query params");
+    let state = params
+        .extract()
+        .expect("state despite the unreadable Space");
+    assert!(state.active.display_id.is_some());
 }

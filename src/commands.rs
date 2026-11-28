@@ -1116,6 +1116,8 @@ fn full_width_window(
 fn manage_window(
     mut messages: MessageReader<Event>,
     windows: Windows,
+    apps: Query<&Application>,
+    config: Res<Config>,
     mut workspaces: Query<(&mut LayoutStrip, Has<ActiveWorkspaceMarker>)>,
     mut commands: Commands,
 ) {
@@ -1138,12 +1140,31 @@ fn manage_window(
         unmanaged.is_some()
     );
     let was_unmanaged = unmanaged.is_some();
+    // The toggle floats the app, not just this window: its windows keep
+    // floating on arrival (and across restarts) until the toggle tiles one.
+    let bundle_id = windows
+        .find_parent(window.id())
+        .and_then(|(_, _, app_entity)| apps.get(app_entity).ok())
+        .and_then(|app| app.bundle_id())
+        .filter(|bundle_id| !crate::manager::is_microfish_helper(Some(bundle_id.as_str()), None));
+    if was_unmanaged && let Some(bundle_id) = &bundle_id {
+        config.floated_apps().set(bundle_id, false);
+    }
     if let Ok(mut entity_commands) = commands.get_entity(entity) {
         if was_unmanaged {
             entity_commands.try_remove::<Unmanaged>();
         } else {
             entity_commands.try_insert(Unmanaged::Floating);
         }
+    }
+    // Recorded only after the insert above has run its observer, so this
+    // window still gets the toggle's pop-out (a rule-floated window keeps its
+    // frame; the app's later windows do, as they arrive floating).
+    if !was_unmanaged && let Some(bundle_id) = bundle_id {
+        let floated_apps = config.floated_apps().clone();
+        commands.queue(move |_: &mut bevy::ecs::world::World| {
+            floated_apps.set(&bundle_id, true);
+        });
     }
 
     // Going floating -> managed only flips the component. Nothing else in

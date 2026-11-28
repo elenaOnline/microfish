@@ -38,6 +38,7 @@ use crate::{platform::CFStringRef, util::AXUIWrapper};
 pub mod decorations;
 pub mod padding;
 pub mod snippet;
+pub mod sticky_float;
 pub mod swipe;
 
 /// A `LazyLock` that determines the path to the application's configuration file.
@@ -304,6 +305,8 @@ pub fn parse_command(argv: &[&str]) -> Result<Command> {
 #[derive(Clone, Debug, Resource)]
 pub struct Config {
     inner: Arc<ArcSwap<InnerConfig>>,
+    /// Apps floated with the float toggle; see [`sticky_float`].
+    floated_apps: sticky_float::FloatedApps,
 }
 
 impl Config {
@@ -320,6 +323,7 @@ impl Config {
         let input = read_to_string(path)?;
         Ok(Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::new(&input)?)),
+            floated_apps: sticky_float::FloatedApps::default(),
         })
     }
 
@@ -331,6 +335,7 @@ impl Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::new(
                 DEFAULT_CONFIGURATION,
             )?)),
+            floated_apps: sticky_float::FloatedApps::default(),
         })
     }
 
@@ -364,6 +369,11 @@ impl Config {
     #[cfg(feature = "lua")]
     pub(crate) fn replace_inner_from(&self, other: &Config) {
         self.inner.store(other.inner.load_full());
+    }
+
+    /// Apps whose windows float until the float toggle tiles one again.
+    pub fn floated_apps(&self) -> &sticky_float::FloatedApps {
+        &self.floated_apps
     }
 
     /// Returns a read guard to the inner `InnerConfig` for read-only access.
@@ -431,11 +441,16 @@ impl Config {
     /// # Returns
     ///
     /// A `Vec<WindowParams>` containing all matching window rules.
+    ///
+    /// An app floated with the float toggle (see [`sticky_float`]) comes first,
+    /// so its windows float whatever the rules say.
     pub fn find_window_properties(&self, title: &str, bundle_id: &str) -> Vec<WindowParams> {
-        self.inner()
-            .windows
-            .as_ref()
-            .map(|windows| {
+        let mut found = Vec::new();
+        if self.floated_apps.contains(bundle_id) {
+            found.push(WindowParams::sticky_float(bundle_id));
+        }
+        if let Some(windows) = self.inner().windows.as_ref() {
+            found.extend(
                 windows
                     .values()
                     .filter(|params| {
@@ -443,10 +458,10 @@ impl Config {
                             params.bundle_id.as_ref().map(|id| id.as_str() == bundle_id);
                         bundle_match.is_none_or(|m| m) && params.title.is_match(title)
                     })
-                    .cloned()
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
+                    .cloned(),
+            );
+        }
+        found
     }
 
     /// Returns `true` if any window rule for the given bundle ID requests that the
@@ -1034,6 +1049,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::default())),
+            floated_apps: sticky_float::FloatedApps::default(),
         }
     }
 }
@@ -1044,6 +1060,7 @@ impl TryFrom<&str> for Config {
     fn try_from(input: &str) -> std::result::Result<Self, Self::Error> {
         Ok(Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::new(input)?)),
+            floated_apps: sticky_float::FloatedApps::default(),
         })
     }
 }
@@ -1060,6 +1077,7 @@ impl From<(MainOptions, Vec<WindowParams>)> for Config {
                     .collect(),
                 ..Default::default()
             })),
+            floated_apps: sticky_float::FloatedApps::default(),
         }
     }
 }
@@ -1470,8 +1488,12 @@ pub struct WindowParams {
 impl WindowParams {
     #![allow(unused)]
     pub fn new(title: &str, bundle_id: Option<String>) -> Self {
+        Self::new_with(Regex::new(title).unwrap(), bundle_id)
+    }
+
+    fn new_with(title: Regex, bundle_id: Option<String>) -> Self {
         Self {
-            title: Regex::new(title).unwrap(),
+            title,
             bundle_id,
             floating: None,
             manage: None,
@@ -1485,6 +1507,15 @@ impl WindowParams {
             bindings_passthrough: Vec::new(),
             parsed_passthrough: Vec::new(),
         }
+    }
+
+    /// The rule an app floated with the float toggle gets: any title, floating.
+    fn sticky_float(bundle_id: &str) -> Self {
+        static ANY_TITLE: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(".*").expect("constant pattern"));
+        let mut params = Self::new_with(ANY_TITLE.clone(), Some(bundle_id.to_owned()));
+        params.floating = Some(true);
+        params
     }
 
     /// Returns the resolved passthrough keybindings for this window rule.
@@ -1615,6 +1646,7 @@ pub(crate) fn config_from_lua(lua: &mlua::Lua, value: mlua::Value) -> mlua::Resu
 
     Ok(Config {
         inner: Arc::new(ArcSwap::from_pointee(inner)),
+        floated_apps: sticky_float::FloatedApps::default(),
     })
 }
 
@@ -2059,6 +2091,7 @@ index = 1
             InnerConfig::parse_config_with_virtual_keys(input, &virtual_keys)
                 .expect("Failed to parse config"),
         )),
+        floated_apps: sticky_float::FloatedApps::default(),
     };
     let find_key = |k| {
         virtual_keycode()
@@ -2178,6 +2211,7 @@ window_virtualsendnum_3 = "cmd + alt + shift - 3"
             InnerConfig::parse_config_with_virtual_keys(input, &virtual_keys)
                 .expect("Failed to parse config"),
         )),
+        floated_apps: sticky_float::FloatedApps::default(),
     };
     let find_key = |k| {
         virtual_keycode()

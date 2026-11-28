@@ -376,9 +376,30 @@ final class EngineControl: EngineControlling {
 
     // Stop
 
+    /// The engine job's pid as launchd reports it; nil when the job has no running process.
+    private func launchdPid() -> Int32? {
+        let printed = runner.run(launchctl, ["print", domainTarget], environment: nil, timeout: 5)
+        guard printed.status == 0 else { return nil }
+        return SystemEngineInspector.pid(fromLaunchctlPrint: printed.output)
+    }
+
     func stop() -> EngineStopOutcome {
         guard let up = isActive() else { return .unreachable }
-        if !up { return .absent }
+        if !up {
+            // Not answering is not gone. An engine whose replies are all errors (2026-11-28: a vanished Space made
+            // every query fail) still runs under launchd; calling it absent made Refresh skip the stop and then wait
+            // for a start that never happened. Stop it through launchd and wait for launchd to see it leave.
+            guard launchdPid() != nil else { return .absent }
+            guard runner.run(launchctl, ["kill", "SIGTERM", domainTarget], environment: nil, timeout: 5).status == 0 else {
+                return .sendFailed
+            }
+            let deadline = now() + stopTimeout
+            while true {
+                if launchdPid() == nil { return .stopped }
+                if now() >= deadline { return .stuck }
+                sleep(interval)
+            }
+        }
         let kill = runner.run(launchctl, ["kill", "SIGTERM", domainTarget], environment: nil, timeout: 5)
         if kill.status != 0 {
             // Not loaded in launchd (started some other way): ask the engine to quit itself.

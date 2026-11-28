@@ -14,6 +14,7 @@ mod rows;
 mod rows_review;
 mod session_restore;
 mod state;
+mod sticky_float;
 mod tabbed_display;
 mod tabs;
 mod terminal_presentation;

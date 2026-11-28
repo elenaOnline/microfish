@@ -15,14 +15,23 @@ final class FakeWorld: EngineProcessRunner {
     var diesAfter: Int? = 2
     var kickstartStatus: Int32 = 0, killStatus: Int32 = 0, sendCmdStatus: Int32 = 0
     var engineMissing = false
-    private var pendingUp: Int?, pendingDown: Int?
+    /// The engine process runs under launchd but every query fails (it answers only with errors).
+    var hung = false
+    /// After a kill a hung engine leaves launchd on the Nth `launchctl print` (nil = never exits).
+    var hungDiesAfter: Int? = 2
+    private var pendingUp: Int?, pendingDown: Int?, pendingHungExit: Int?
     func run(_ executable: URL, _ arguments: [String], environment: [String: String]?, timeout: TimeInterval) -> CommandResult {
         let name = executable.lastPathComponent
         calls.append(([name] + arguments).joined(separator: " "))
         if name == "launchctl" {
             switch arguments.first {
             case "kickstart": if kickstartStatus == 0 { pendingUp = comesUpAfter }; return CommandResult(status: kickstartStatus, output: "")
-            case "kill": if killStatus == 0 { pendingDown = diesAfter }; return CommandResult(status: killStatus, output: "")
+            case "kill":
+                if killStatus == 0 { pendingDown = diesAfter; if hung { pendingHungExit = hungDiesAfter } }
+                return CommandResult(status: killStatus, output: "")
+            case "print":
+                if let n = pendingHungExit { if n <= 1 { hung = false; pendingHungExit = nil } else { pendingHungExit = n - 1 } }
+                return active || hung ? CommandResult(status: 0, output: "\tstate = running\n\tpid = 4242\n") : CommandResult(status: 113, output: "")
             default: return CommandResult(status: 1, output: "")
             }
         }
@@ -177,7 +186,21 @@ do {
 do {
     let world = FakeWorld()   // not running
     let (c, _) = makeControl(world, FakeAgent(.enabled), defaults: freshDefaults())
-    echeck(c.stop() == .absent && world.launchctlCalls.isEmpty, "absent: nothing to kill")
+    echeck(c.stop() == .absent && !world.launchctlCalls.contains { $0.contains("kill") }, "absent: nothing to kill")
+}
+do {
+    // Running under launchd but every query fails: not absent. Stopped through launchd; done when launchd sees it go.
+    let world = FakeWorld(); world.hung = true
+    let (c, time) = makeControl(world, FakeAgent(.enabled), defaults: freshDefaults())
+    echeck(c.stop() == .stopped, "a hung engine is stopped, not reported absent")
+    echeck(world.launchctlCalls.contains("launchctl kill SIGTERM gui/501/test.engine"), "SIGTERM via launchctl kill: \(world.launchctlCalls)")
+    echeck(!world.hung && time() < 5, "launchd saw it leave inside the timeout")
+    let stuck = FakeWorld(); stuck.hung = true; stuck.hungDiesAfter = nil
+    let (c2, t2) = makeControl(stuck, FakeAgent(.enabled), defaults: freshDefaults())
+    echeck(c2.stop() == .stuck && t2() >= 5, "a hung engine that will not exit is stuck")
+    let refused = FakeWorld(); refused.hung = true; refused.killStatus = 3
+    let (c3, _) = makeControl(refused, FakeAgent(.enabled), defaults: freshDefaults())
+    echeck(c3.stop() == .sendFailed, "a refused kill of a hung engine is sendFailed")
 }
 do {
     let world = FakeWorld(); world.engineMissing = true

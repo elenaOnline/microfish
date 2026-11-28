@@ -124,6 +124,8 @@ struct MockStateInner {
     /// Windows the app keeps out of its accessibility window list while the
     /// window server still reports them on screen: a background native tab.
     background_tabs: HashSet<WinID>,
+    /// Spaces the window server no longer knows (it answers with nothing).
+    unreadable_workspaces: HashSet<WorkspaceId>,
     /// Every native focus request the engine made, in order: the window it
     /// asked the OS to focus and, for a no-raise request, the window it named
     /// as the one losing focus.
@@ -180,6 +182,7 @@ impl MockState {
                 stale_window_ids: HashMap::new(),
                 unordered_windows: HashSet::new(),
                 background_tabs: HashSet::new(),
+                unreadable_workspaces: HashSet::new(),
                 focus_calls: Vec::new(),
                 refused_focus: HashMap::new(),
                 window_list_scans: 0,
@@ -212,6 +215,16 @@ impl MockState {
         } else {
             inner.background_tabs.remove(&window_id);
         }
+    }
+
+    /// Makes the window server answer nothing for `workspace_id`, as it does
+    /// for a Space that macOS has since removed.
+    #[allow(unused)]
+    pub(crate) fn make_workspace_unreadable(&self, workspace_id: WorkspaceId) {
+        self.inner
+            .force_write()
+            .unreadable_workspaces
+            .insert(workspace_id);
     }
 
     pub(crate) fn window_visible(&self, window_id: WinID, visible: bool) {
@@ -1126,6 +1139,15 @@ impl MockState {
         let s = self.clone();
         wm.expect_windows_in_workspace()
             .returning(move |workspace_id| {
+                if s.inner
+                    .force_read()
+                    .unreadable_workspaces
+                    .contains(&workspace_id)
+                {
+                    return Err(crate::errors::Error::InvalidInput(
+                        "nullptr returned from SLSCopyWindowsWithOptionsAndTags.".to_string(),
+                    ));
+                }
                 let mut windows = s
                     .inner
                     .force_read()
