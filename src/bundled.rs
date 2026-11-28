@@ -445,7 +445,10 @@ mod tests {
         );
         // The filler, not the letter: the temp paths the child logs can contain an `x`
         // (a CI runner's /var/folders/q2/p1t6rgxj5... did).
-        assert!(!log.contains("xxxxxxxx"), "the oversized log was not rotated");
+        assert!(
+            !log.contains("xxxxxxxx"),
+            "the oversized log was not rotated"
+        );
         assert_eq!(
             fs::metadata(logs.join("engine.log.1")).unwrap().len(),
             MAX_LOG_BYTES + 1
