@@ -72,9 +72,14 @@ fn extend_lua_search_paths(lua: &Lua) -> mlua::Result<()> {
 /// Prepends `$env_var`'s value onto `package[field]`, so caller-supplied
 /// modules are found before Lua's compiled-in defaults.
 fn prepend_env_path(package: &Table, field: &str, env_var: &str) -> mlua::Result<()> {
-    let Ok(extra) = std::env::var(env_var) else {
-        return Ok(());
-    };
+    match std::env::var(env_var) {
+        Ok(extra) => prepend_path(package, field, &extra),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Prepends a `;`-separated list of templates onto `package[field]`.
+fn prepend_path(package: &Table, field: &str, extra: &str) -> mlua::Result<()> {
     let extra = extra.trim_matches(';');
     if extra.is_empty() {
         return Ok(());
@@ -1077,16 +1082,15 @@ mod tests {
     }
 
     #[test]
-    fn extra_lua_path_env_var_is_prepended() {
+    fn extra_lua_path_is_prepended() {
+        // Exercised without `set_var`: changing the environment while other
+        // tests' threads read it (any getenv, e.g. RUST_LOG in the harness)
+        // is undefined behaviour, and on CI it aborted the test binary.
         let world = TestWorld::default();
-        // Unique var name so this doesn't race other tests' env state.
-        // SAFETY: no other test reads or writes this variable.
-        unsafe { std::env::set_var("PANERU_LUA_PATH", "/tmp/paneru-test/?.lua") };
         let runtime = world.runtime("").unwrap();
         let package: Table = runtime.lua().globals().get("package").unwrap();
+        prepend_path(&package, "path", ";/tmp/paneru-test/?.lua;").unwrap();
         let path: String = package.get("path").unwrap();
-        // SAFETY: no other test reads or writes this variable.
-        unsafe { std::env::remove_var("PANERU_LUA_PATH") };
         assert!(
             path.starts_with("/tmp/paneru-test/?.lua;"),
             "expected the extra path to be prepended, got {path}"
