@@ -117,6 +117,7 @@ fn apply(
             if let Ok(mut entity_commands) = commands.get_entity(entity) {
                 entity_commands.try_insert(VirtualMoveMarker {
                     whole_column: false,
+                    new_row_above: false,
                     target_virtual_index,
                     move_focus: if follow {
                         MoveFocus::Follow

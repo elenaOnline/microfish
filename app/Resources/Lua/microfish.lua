@@ -14,8 +14,10 @@ local function intent(value)
  if f then f:write(value); f:close(); os.rename(intent_path..".tmp",intent_path) end
 end
 local navigation=assert(loadfile(SUPPORT.."/shortcuts.lua"))()
+-- The rows that exist on this Space (an empty one only while you are in it: the engine reaps
+-- the rest), so a single row shows as one row, not with an empty one under it.
 local function effective_row_count(active, workspaces)
- local count=navigation.row_count
+ local count=active.virtual_workspace_number or 1
  for _,row in ipairs(workspaces or paneru.query_workspaces()) do
   if row.native_workspace_id==active.native_workspace_id then count=math.max(count,row.number or 1) end
  end
@@ -28,12 +30,9 @@ local function row_action(action)
   elseif action.id:match("^move_row_") then paneru.run("window swap "..direction); intent("show") end
   return
  end
- local active=paneru.query_active()
- local current=active.virtual_workspace_number or 1
- local target=current+(direction=="north" and -1 or 1)
- if action.id:match("^row_") then
-  paneru.run("window row "..direction)
- elseif target>=1 and target<=effective_row_count(active) then paneru.run(action.command) end
+ -- Moving past the first or last row makes a new row there; the engine decides, with the
+ -- same rules as Hyper+Up/Down (the row keeps a window, at most eight rows).
+ if action.id:match("^row_") then paneru.run("window row "..direction) else paneru.run(action.command) end
  intent("row")
 end
 for _,action in ipairs(navigation.bindings) do

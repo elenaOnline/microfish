@@ -10,6 +10,7 @@ mod panels;
 mod parking;
 mod review_a;
 mod review_beh2;
+mod row_move_new_row;
 mod rows;
 mod rows_review;
 mod session_restore;

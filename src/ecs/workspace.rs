@@ -132,6 +132,10 @@ pub(super) struct VirtualMoveMarker {
     pub target_virtual_index: u32,
     pub move_focus: MoveFocus,
     pub whole_column: bool,
+    /// Make a new row above the first one and move there: every row on the
+    /// workspace moves down one and the new row is index 0. Done where the
+    /// strip is spawned so the renumbering and the new row land together.
+    pub new_row_above: bool,
 }
 
 #[derive(Component, Debug)]
@@ -737,8 +741,28 @@ fn handle_virtual_window_moves(
 
         let target_idx = move_marker.target_virtual_index;
         let target = workspaces.iter().find_map(|(entity, strip, _, _, _)| {
-            (strip.id() == workspace_id && strip.virtual_index == target_idx).then_some(entity)
+            (!move_marker.new_row_above
+                && strip.id() == workspace_id
+                && strip.virtual_index == target_idx)
+                .then_some(entity)
         });
+        if move_marker.new_row_above {
+            // Queued ahead of the spawn below, so the existing rows step down
+            // and the new row takes index 0 in the same flush (as `navigate_row_bind`).
+            let rows = workspaces
+                .iter()
+                .filter_map(|(entity, strip, _, _, _)| {
+                    (strip.id() == workspace_id).then_some(entity)
+                })
+                .collect::<Vec<_>>();
+            commands.queue(move |world: &mut World| {
+                for entity in rows {
+                    if let Some(mut strip) = world.get_mut::<LayoutStrip>(entity) {
+                        strip.virtual_index += 1;
+                    }
+                }
+            });
+        }
 
         // Must be captured before strip.remove below.
         let source_neighbour =
@@ -782,7 +806,12 @@ fn handle_virtual_window_moves(
                 workspace_id
             );
             let mut new_strip = LayoutStrip::new(workspace_id, target_idx);
-            new_strip.append_tab_group(&moving_entities);
+            // A moved column keeps its stack; a window (or its tab group) is one column.
+            if let Some(column) = &mut column {
+                new_strip.append_strip(column);
+            } else {
+                new_strip.append_tab_group(&moving_entities);
+            }
 
             let mut spawned = commands.spawn_layout_strip(new_strip, origin, display_entity, false);
             if stay {
@@ -1179,6 +1208,43 @@ fn switch_virtual_workspace_bind(
     );
 }
 
+/// Where `RowMove`/`RowColumnMove` sends the focused window: the
+/// neighbouring row, or past the first or last row a new one there, as row
+/// navigation does. A new row is made only when this row keeps something (a
+/// row emptied by the move would be reaped, leaving nothing changed) and
+/// within the same eight-row cap. Returns the target index and whether it is
+/// a new row above the first.
+fn row_move_target(
+    strip: &LayoutStrip,
+    focused_entity: Entity,
+    whole_column: bool,
+    direction: &Direction,
+    rows: &[(Entity, &LayoutStrip, bool)],
+    current_index: usize,
+) -> Option<(u32, bool)> {
+    let keeps_something = if whole_column {
+        strip.columns().count() > 1
+    } else {
+        strip
+            .tab_group(focused_entity)
+            .map_or(1, |group| group.len())
+            < strip.all_windows().len()
+    };
+    let last_index = rows.last().map_or(0, |(_, strip, _)| strip.virtual_index);
+    let may_create = keeps_something && last_index + 1 < 8;
+    match direction {
+        Direction::North => match current_index.checked_sub(1) {
+            Some(target) => Some((rows[target].1.virtual_index, false)),
+            None => may_create.then_some((0, true)),
+        },
+        Direction::South if current_index + 1 < rows.len() => {
+            Some((rows[current_index + 1].1.virtual_index, false))
+        }
+        Direction::South => may_create.then_some((last_index + 1, false)),
+        _ => None,
+    }
+}
+
 /// Handles the keybinding to move windows between virtual workspaces.
 /// Missing destinations are created by `handle_virtual_window_moves`. South at
 /// the last row only proceeds when `create_workspace_automatically` is on;
@@ -1226,17 +1292,23 @@ fn move_virtual_workspace_bind(
     let current_virtual_index = active_display.active_strip().virtual_index;
     let current_index = rows.iter().position(|(_, _, active)| *active).unwrap_or(0);
 
+    let mut new_row_above = false;
     let (target_virtual_index, move_focus) = match operation {
         Operation::RowMove(direction) | Operation::RowColumnMove(direction) => {
-            let target = match direction {
-                Direction::North => current_index.checked_sub(1),
-                Direction::South => (current_index + 1 < rows.len()).then_some(current_index + 1),
-                _ => None,
-            };
-            let Some(target) = target else {
+            let whole_column = matches!(operation, Operation::RowColumnMove(_));
+            let strip = active_display.active_strip();
+            let Some((target, above)) = row_move_target(
+                strip,
+                focused_entity,
+                whole_column,
+                direction,
+                &rows,
+                current_index,
+            ) else {
                 return;
             };
-            (rows[target].1.virtual_index, MoveFocus::Follow)
+            new_row_above = above;
+            (target, MoveFocus::Follow)
         }
         Operation::VirtualMove(Direction::South | Direction::East, move_focus)
             if active_display.active_strip().len() > 1 =>
@@ -1280,6 +1352,7 @@ fn move_virtual_workspace_bind(
             target_virtual_index,
             move_focus,
             whole_column: matches!(operation, Operation::RowColumnMove(_)),
+            new_row_above,
         });
     }
 
