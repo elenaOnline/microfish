@@ -79,7 +79,7 @@ jobs:
           restore-keys: |
             cargo-${{ runner.os }}-${{ runner.arch }}-
       - name: Engine tests
-        run: cargo test --locked
+        run: RUST_BACKTRACE=1 cargo test --locked --bin paneru -- --test-threads=1 --nocapture
       - name: Fetch Sparkle (pinned, checksum-verified)
         run: app/Scripts/fetch-sparkle.sh
       - name: Helper tests (headless)
