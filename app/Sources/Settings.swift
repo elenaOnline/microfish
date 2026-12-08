@@ -1093,6 +1093,7 @@ struct BehaviorPane: View {
     @Bindable var store: SettingsStore
     var body: some View {
         Form {
+            StartupSection()
             Section("Windows") {
                 Toggle("Drag title bars to reorder columns", isOn: $store.draft.dragReorder)
                 Toggle("Focus follows mouse", isOn: $store.draft.focusFollowsMouse)
@@ -1121,6 +1122,27 @@ struct BehaviorPane: View {
             }
         }
         .toggleStyle(.switch)
+    }
+}
+
+/// "Open Microfish at login": applies at once, like the Updates pane, and shows the live login item status.
+struct StartupSection: View {
+    var model: LoginItemModel = .shared
+    var body: some View {
+        // Read here, not inside the Binding's closures: SwiftUI only tracks what body itself reads.
+        let state = model.state, failure = model.failure
+        Section("Startup") {
+            Toggle(isOn: Binding(get: { state.isOn }, set: { model.setEnabled($0) })) {
+                HintLabel("Open Microfish at login", failure ?? state.hint)
+            }
+            .disabled(!state.switchEnabled)
+            if state.showsOpenSettings {
+                LabeledContent("") { Button("Open Login Items Settings…") { model.openLoginItemsSettings() } }
+            }
+        }
+        // The user may change it in System Settings while this is open.
+        .onAppear { model.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refresh() }
     }
 }
 

@@ -13,4 +13,5 @@ SpatialOverview.swift
 SettingsApply.swift
 UpdateModel.swift
 UpdatesPane.swift
+LoginItem.swift
 Updates.swift

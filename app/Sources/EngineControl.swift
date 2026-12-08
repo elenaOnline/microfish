@@ -420,6 +420,21 @@ final class EngineControl: EngineControlling {
     }
 }
 
+// MARK: Start at login
+
+extension EngineControlling {
+    /// `start()`, with one quiet second try when the engine did not answer in time. Right after login the Mac is busy
+    /// (WindowServer, Accessibility and login items all start at once), so an engine that answers in 9 s instead of 8
+    /// is common and must not raise the "couldn't start" alert; one that never answers (no Accessibility grant) is
+    /// still alerted, after one more wait. Only `.notResponding` retries: every other outcome is final.
+    func startRetryingOnce(pause: (Double) -> Void = { Thread.sleep(forTimeInterval: $0) }) -> EngineStartOutcome {
+        let first = start()
+        guard first == .notResponding else { return first }
+        pause(1)
+        return start()
+    }
+}
+
 // MARK: What the user is told
 
 /// The standard alerts. Pure data here; `EngineAlert.present` shows them (never in a test build).
