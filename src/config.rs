@@ -305,8 +305,8 @@ pub fn parse_command(argv: &[&str]) -> Result<Command> {
 #[derive(Clone, Debug, Resource)]
 pub struct Config {
     inner: Arc<ArcSwap<InnerConfig>>,
-    /// Apps floated with the float toggle; see [`sticky_float`].
-    floated_apps: sticky_float::FloatedApps,
+    /// What the float toggle remembers; see [`sticky_float`].
+    sticky_float: sticky_float::StickyFloat,
 }
 
 impl Config {
@@ -323,7 +323,7 @@ impl Config {
         let input = read_to_string(path)?;
         Ok(Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::new(&input)?)),
-            floated_apps: sticky_float::FloatedApps::default(),
+            sticky_float: sticky_float::StickyFloat::default(),
         })
     }
 
@@ -335,7 +335,7 @@ impl Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::new(
                 DEFAULT_CONFIGURATION,
             )?)),
-            floated_apps: sticky_float::FloatedApps::default(),
+            sticky_float: sticky_float::StickyFloat::default(),
         })
     }
 
@@ -371,9 +371,15 @@ impl Config {
         self.inner.store(other.inner.load_full());
     }
 
-    /// Apps whose windows float until the float toggle tiles one again.
-    pub fn floated_apps(&self) -> &sticky_float::FloatedApps {
-        &self.floated_apps
+    /// The windows the float toggle floated (and legacy whole-app entries).
+    pub fn sticky_float(&self) -> &sticky_float::StickyFloat {
+        &self.sticky_float
+    }
+
+    /// Swaps in a memory that persists in a test's own directory.
+    #[cfg(test)]
+    pub(crate) fn set_sticky_float(&mut self, memory: sticky_float::StickyFloat) {
+        self.sticky_float = memory;
     }
 
     /// Returns a read guard to the inner `InnerConfig` for read-only access.
@@ -442,11 +448,11 @@ impl Config {
     ///
     /// A `Vec<WindowParams>` containing all matching window rules.
     ///
-    /// An app floated with the float toggle (see [`sticky_float`]) comes first,
-    /// so its windows float whatever the rules say.
+    /// A window the float toggle floated, or an app in the legacy float list
+    /// (see [`sticky_float`]), comes first, so it floats whatever the rules say.
     pub fn find_window_properties(&self, title: &str, bundle_id: &str) -> Vec<WindowParams> {
         let mut found = Vec::new();
-        if self.floated_apps.contains(bundle_id) {
+        if self.sticky_float.floats(bundle_id, title) {
             found.push(WindowParams::sticky_float(bundle_id));
         }
         if let Some(windows) = self.inner().windows.as_ref() {
@@ -1049,7 +1055,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::default())),
-            floated_apps: sticky_float::FloatedApps::default(),
+            sticky_float: sticky_float::StickyFloat::default(),
         }
     }
 }
@@ -1060,7 +1066,7 @@ impl TryFrom<&str> for Config {
     fn try_from(input: &str) -> std::result::Result<Self, Self::Error> {
         Ok(Config {
             inner: Arc::new(ArcSwap::from_pointee(InnerConfig::new(input)?)),
-            floated_apps: sticky_float::FloatedApps::default(),
+            sticky_float: sticky_float::StickyFloat::default(),
         })
     }
 }
@@ -1077,7 +1083,7 @@ impl From<(MainOptions, Vec<WindowParams>)> for Config {
                     .collect(),
                 ..Default::default()
             })),
-            floated_apps: sticky_float::FloatedApps::default(),
+            sticky_float: sticky_float::StickyFloat::default(),
         }
     }
 }
@@ -1509,7 +1515,7 @@ impl WindowParams {
         }
     }
 
-    /// The rule an app floated with the float toggle gets: any title, floating.
+    /// The rule a window the float toggle floated gets: floating, whatever the rules say.
     fn sticky_float(bundle_id: &str) -> Self {
         static ANY_TITLE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(".*").expect("constant pattern"));
@@ -1646,7 +1652,7 @@ pub(crate) fn config_from_lua(lua: &mlua::Lua, value: mlua::Value) -> mlua::Resu
 
     Ok(Config {
         inner: Arc::new(ArcSwap::from_pointee(inner)),
-        floated_apps: sticky_float::FloatedApps::default(),
+        sticky_float: sticky_float::StickyFloat::default(),
     })
 }
 
@@ -2091,7 +2097,7 @@ index = 1
             InnerConfig::parse_config_with_virtual_keys(input, &virtual_keys)
                 .expect("Failed to parse config"),
         )),
-        floated_apps: sticky_float::FloatedApps::default(),
+        sticky_float: sticky_float::StickyFloat::default(),
     };
     let find_key = |k| {
         virtual_keycode()
@@ -2211,7 +2217,7 @@ window_virtualsendnum_3 = "cmd + alt + shift - 3"
             InnerConfig::parse_config_with_virtual_keys(input, &virtual_keys)
                 .expect("Failed to parse config"),
         )),
-        floated_apps: sticky_float::FloatedApps::default(),
+        sticky_float: sticky_float::StickyFloat::default(),
     };
     let find_key = |k| {
         virtual_keycode()

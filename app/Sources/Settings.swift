@@ -1566,6 +1566,8 @@ struct MinimapPane: View {
 
 struct RulesPane: View {
     @Bindable var store: SettingsStore
+    /// Apps an older float shortcut floated as a whole; removed here, immediately (see `LegacyFloatApps`).
+    @State private var legacyApps = LegacyFloatApps.read()
     private var selected: LiveWindowEntry? { store.windows.first { $0.id == store.selectedWindowID } }
     private var alias: Binding<String> {
         Binding(get: { selected.flatMap { store.draft.tabAliases[$0.aliasKey] } ?? "" }, set: { text in
@@ -1668,6 +1670,25 @@ struct RulesPane: View {
             } header: { Text("Floating Rules") } footer: {
                 Text("Removing a rule doesn’t re-tile open windows; press \(store.draft.shortcuts["float"].map(SettingsController.displayChord) ?? "Hyper Space") on them.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            if !legacyApps.isEmpty {
+                Section {
+                    ForEach(legacyApps, id: \.self) { bundle in
+                        let app = store.app(bundle)
+                        let remove = { LegacyFloatApps.remove(bundle); legacyApps = LegacyFloatApps.read() }
+                        LabeledContent {
+                            Self.removeButton(remove).accessibilityLabel("Remove \(app.name) from the float shortcut list")
+                        } label: {
+                            Label { HintLabel(app.name, "All windows") } icon: {
+                                if let icon = app.icon { Image(nsImage: icon).resizable().frame(width: 20, height: 20) } else { Image(systemName: "macwindow").frame(width: 20).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .contextMenu { Button("Remove", action: remove) }
+                    }
+                } header: { Text("Floated with the float shortcut (whole app)") } footer: {
+                    Text("An older version floated a whole app when you pressed the float shortcut. These apps still float every window until removed here (takes effect right away, without Apply). The shortcut now floats one window only.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .toggleStyle(.switch)

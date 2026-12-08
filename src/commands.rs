@@ -1140,15 +1140,17 @@ fn manage_window(
         unmanaged.is_some()
     );
     let was_unmanaged = unmanaged.is_some();
-    // The toggle floats the app, not just this window: its windows keep
-    // floating on arrival (and across restarts) until the toggle tiles one.
+    // The toggle floats this one window. It is remembered by identity (app
+    // plus normalized title, see `config::sticky_float`) so a refresh or
+    // restart floats it again, and no other window of the app.
     let bundle_id = windows
         .find_parent(window.id())
         .and_then(|(_, _, app_entity)| apps.get(app_entity).ok())
         .and_then(|app| app.bundle_id())
         .filter(|bundle_id| !crate::manager::is_microfish_helper(Some(bundle_id.as_str()), None));
+    let title = window.title().unwrap_or_default();
     if was_unmanaged && let Some(bundle_id) = &bundle_id {
-        config.floated_apps().set(bundle_id, false);
+        config.sticky_float().forget_window(bundle_id, &title);
     }
     if let Ok(mut entity_commands) = commands.get_entity(entity) {
         if was_unmanaged {
@@ -1159,11 +1161,11 @@ fn manage_window(
     }
     // Recorded only after the insert above has run its observer, so this
     // window still gets the toggle's pop-out (a rule-floated window keeps its
-    // frame; the app's later windows do, as they arrive floating).
+    // frame; a later window with this identity does, as it arrives floating).
     if !was_unmanaged && let Some(bundle_id) = bundle_id {
-        let floated_apps = config.floated_apps().clone();
+        let sticky = config.sticky_float().clone();
         commands.queue(move |_: &mut bevy::ecs::world::World| {
-            floated_apps.set(&bundle_id, true);
+            sticky.remember_window(&bundle_id, &title);
         });
     }
 

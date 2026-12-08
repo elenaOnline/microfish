@@ -55,6 +55,7 @@ pub mod script_state;
 pub mod scroll;
 pub mod state;
 pub(crate) mod systems;
+pub(crate) mod title_norm;
 mod triggers;
 pub(crate) mod view_history;
 pub mod workspace;
