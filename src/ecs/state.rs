@@ -9,16 +9,20 @@ use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::message::MessageReader;
 use bevy::ecs::query::Has;
 use bevy::ecs::resource::Resource;
-use bevy::ecs::system::{Query, Res, SystemParam};
+use bevy::ecs::system::{Commands, Query, Res, SystemParam};
 use bevy::math::IRect;
+use bevy::time::{Time, Virtual};
 use objc2_core_graphics::CGDirectDisplayID;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 use tracing::{debug, error, info, warn};
 
 use crate::config::Config;
 use crate::ecs::layout::{Column, LayoutStrip, StackItem};
 use crate::ecs::params::Windows;
+use crate::ecs::restore::SessionRestore;
 use crate::ecs::{ActiveDisplayMarker, ActiveWorkspaceMarker, SelectedVirtualMarker, Unmanaged};
+use crate::events::Event;
 use crate::manager::{Application, Display, WindowManager};
 use crate::platform::{Pid, ProcessSerialNumber, WinID, WorkspaceId};
 use crate::types::windowset::WindowSet;
@@ -34,6 +38,11 @@ pub struct PaneruState {
     #[serde(default)]
     pub displays: Vec<SavedDisplay>,
     pub workspaces: Vec<SavedWorkspace>,
+    /// Written by a session whose restore found fewer than half of its saved
+    /// windows and that has not been in use long enough to count as accepted.
+    /// The next start restores from the last-good copy instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub degraded: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -157,6 +166,20 @@ impl SavedWindow {
             role: window.role().unwrap_or_default(),
             subrole: window.subrole().unwrap_or_default(),
         })
+    }
+
+    /// `self` (read just now) with any field it could not read taken from
+    /// `older` (the identity saved before for the same window).
+    #[must_use]
+    pub fn merged_over(self, older: &Self) -> Self {
+        let keep = |fresh: String, old: &String| if fresh.is_empty() { old.clone() } else { fresh };
+        Self {
+            title: keep(self.title, &older.title),
+            identifier: keep(self.identifier, &older.identifier),
+            role: keep(self.role, &older.role),
+            subrole: keep(self.subrole, &older.subrole),
+            ..self
+        }
     }
 
     pub fn hard_match(&self, other_id: WinID, other_proc_id: Pid, other_bundle: &str) -> bool {
@@ -303,6 +326,7 @@ impl PaneruState {
             active_display_id,
             displays,
             workspaces,
+            degraded: false,
         }
     }
 
@@ -850,35 +874,245 @@ fn now_timestamp() -> u64 {
         .as_secs()
 }
 
-pub fn periodic_state_save(
-    workspaces: Query<(Option<&ChildOf>, &LayoutStrip, Has<ActiveWorkspaceMarker>)>,
-    displays: Query<(&Display, Entity, Has<ActiveDisplayMarker>)>,
-    windows: Windows,
-    apps: Query<&Application>,
-) {
-    let state = PaneruState::extract(&workspaces, &displays, &windows, &apps);
-    let path = PaneruState::default_state_file_path();
-    if let Err(e) = state.save_to_file(&path) {
-        warn!("Failed to save state: {e}");
-    } else {
-        debug!("State saved to {}", path.display());
+/// Which saved file a restore plan came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SessionSource {
+    #[default]
+    Saved,
+    LastGood,
+}
+
+impl SessionSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Saved => "the saved session",
+            Self::LastGood => {
+                "the last good session (the newer save came from an incomplete restore)"
+            }
+        }
     }
 }
 
-pub fn cleanup_on_exit(
-    mut exit_events: MessageReader<AppExit>,
-    workspaces: Query<(Option<&ChildOf>, &LayoutStrip, Has<ActiveWorkspaceMarker>)>,
-    displays: Query<(&Display, Entity, Has<ActiveDisplayMarker>)>,
-    windows: Windows,
-    apps: Query<&Application>,
-) {
-    if exit_events.read().next().is_some() {
-        info!("Exiting, saving state...");
-        let state = PaneruState::extract(&workspaces, &displays, &windows, &apps);
-        let path = PaneruState::default_state_file_path();
-        if let Err(e) = state.save_to_file(&path) {
-            error!("Failed to save state on exit: {e}");
+pub const LAST_GOOD_FILE_NAME: &str = "state.last-good.json";
+
+/// Where the session is saved, and the copy no poor restore may replace.
+///
+/// `state.json` is written on every save. `state.last-good.json` is written
+/// only by a save that can be trusted to be the user's layout: not while a
+/// restore is still pending, not by a session whose restore found fewer than
+/// half of its windows (until it has been in use for
+/// [`DEGRADED_ACCEPTED_AFTER`]), and not on exit (when macOS restarts, apps
+/// are quitting around the engine, and their windows may already be gone).
+/// When `state.json` says it came from a poor restore, the next start
+/// restores from the last-good copy. Only the real engine inserts this
+/// resource; tests that save point it at a scratch directory, and without it
+/// nothing is written.
+#[derive(Clone, Debug, Resource)]
+pub struct SessionFiles {
+    pub state: PathBuf,
+    pub last_good: PathBuf,
+}
+
+impl SessionFiles {
+    #[cfg(test)]
+    pub fn in_dir(dir: &Path) -> Self {
+        Self {
+            state: dir.join(STATE_FILE_NAME),
+            last_good: dir.join(LAST_GOOD_FILE_NAME),
         }
+    }
+
+    pub fn default_location() -> Self {
+        let state = PaneruState::default_state_file_path();
+        Self {
+            last_good: state.with_file_name(LAST_GOOD_FILE_NAME),
+            state,
+        }
+    }
+
+    /// The session to restore at start.
+    pub fn load(&self) -> Option<(PaneruState, SessionSource)> {
+        let last_good = || PaneruState::load_from_file(&self.last_good);
+        match PaneruState::load_from_file(&self.state) {
+            Some(saved) if !saved.degraded => Some((saved, SessionSource::Saved)),
+            Some(saved) => {
+                if let Some(good) = last_good() {
+                    info!(
+                        "Session restore: the saved session (at {}) came from an incomplete restore; using the last good session (at {})",
+                        saved.timestamp, good.timestamp
+                    );
+                    Some((good, SessionSource::LastGood))
+                } else {
+                    Some((saved, SessionSource::Saved))
+                }
+            }
+            None => last_good().map(|good| (good, SessionSource::LastGood)),
+        }
+    }
+}
+
+/// A session whose restore found fewer than half of its windows counts as
+/// the user's layout after this long in use.
+pub const DEGRADED_ACCEPTED_AFTER: Duration = Duration::from_mins(30);
+
+/// How the last restore went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
+pub struct RestoreHealth {
+    degraded_since: Option<Duration>,
+}
+
+impl RestoreHealth {
+    pub fn after_restore(placed: usize, total: usize, now: Duration) -> Self {
+        let degraded = total > 0 && placed * 2 < total;
+        Self {
+            degraded_since: degraded.then_some(now),
+        }
+    }
+
+    pub fn is_degraded(&self, now: Duration) -> bool {
+        self.degraded_since
+            .is_some_and(|since| now.saturating_sub(since) < DEGRADED_ACCEPTED_AFTER)
+    }
+}
+
+/// Asks for a session save on the next frame (after a restore finishes).
+#[derive(Debug, Resource)]
+pub struct SaveSoon;
+
+/// Set when macOS announces that it is powering off, restarting or logging
+/// out. The save made then is the session; saves after it (as apps quit and
+/// their windows go away) would record a shrinking layout, so they are
+/// skipped for a few minutes (in case the restart is cancelled).
+#[derive(Debug, Resource)]
+pub struct SaveFreeze {
+    until: Duration,
+}
+
+const FREEZE_FOR: Duration = Duration::from_mins(3);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SaveKind {
+    Periodic,
+    Requested,
+    Exit,
+    PowerOff,
+}
+
+#[derive(SystemParam)]
+pub struct SessionSaver<'w, 's> {
+    workspaces: Query<
+        'w,
+        's,
+        (
+            Option<&'static ChildOf>,
+            &'static LayoutStrip,
+            Has<ActiveWorkspaceMarker>,
+        ),
+    >,
+    displays: Query<'w, 's, (&'static Display, Entity, Has<ActiveDisplayMarker>)>,
+    windows: Windows<'w, 's>,
+    apps: Query<'w, 's, &'static Application>,
+    session: Option<Res<'w, SessionRestore>>,
+    health: Option<Res<'w, RestoreHealth>>,
+    freeze: Option<Res<'w, SaveFreeze>>,
+    files: Option<Res<'w, SessionFiles>>,
+    time: Res<'w, Time<Virtual>>,
+}
+
+impl SessionSaver<'_, '_> {
+    fn save(&self, kind: SaveKind) {
+        let Some(files) = self.files.as_deref() else {
+            return;
+        };
+        let now = self.time.elapsed();
+        if kind != SaveKind::PowerOff
+            && self
+                .freeze
+                .as_deref()
+                .is_some_and(|freeze| now < freeze.until)
+        {
+            info!(
+                "Session not saved ({kind:?}): macOS is shutting down, and the session was saved when it said so"
+            );
+            return;
+        }
+
+        let pending = self.session.is_some();
+        let mut state = match self.session.as_deref() {
+            Some(session) => session.pending_state(&self.windows, &self.apps),
+            None => {
+                PaneruState::extract(&self.workspaces, &self.displays, &self.windows, &self.apps)
+            }
+        };
+        state.timestamp = now_timestamp();
+        state.degraded = !pending
+            && self
+                .health
+                .as_deref()
+                .is_some_and(|health| health.is_degraded(now));
+        if let Err(error) = state.save_to_file(&files.state) {
+            warn!("Failed to save state: {error}");
+            return;
+        }
+        let last_good = !pending && !state.degraded && kind != SaveKind::Exit;
+        if last_good && let Err(error) = state.save_to_file(&files.last_good) {
+            warn!("Failed to save the last good session: {error}");
+        }
+
+        let windows = crate::ecs::restore::saved_slots(&state).len();
+        let note = if pending {
+            "the restore is still pending, so the saved layout was written back with the windows placed so far; last good copy left as it was"
+        } else if state.degraded {
+            "marked as coming from an incomplete restore; last good copy left as it was"
+        } else if last_good {
+            "also kept as the last good session"
+        } else {
+            "last good copy left as it was"
+        };
+        if kind == SaveKind::Periodic {
+            debug!("Session saved ({kind:?}): {windows} windows; {note}");
+        } else {
+            info!("Session saved ({kind:?}): {windows} windows; {note}");
+        }
+    }
+}
+
+pub fn periodic_state_save(saver: SessionSaver) {
+    saver.save(SaveKind::Periodic);
+}
+
+pub fn requested_state_save(saver: SessionSaver, mut commands: Commands) {
+    saver.save(SaveKind::Requested);
+    commands.remove_resource::<SaveSoon>();
+}
+
+pub fn cleanup_on_exit(exit_events: MessageReader<AppExit>, saver: SessionSaver) {
+    let mut exit_events = exit_events;
+    if exit_events.read().next().is_some() {
+        save_on_exit(saver);
+    }
+}
+
+/// The save made as the engine quits (Refresh, relaunch, update, logout).
+pub(crate) fn save_on_exit(saver: SessionSaver) {
+    info!("Exiting, saving state...");
+    saver.save(SaveKind::Exit);
+}
+
+pub fn power_off_state_save(
+    mut messages: MessageReader<Event>,
+    saver: SessionSaver,
+    mut commands: Commands,
+) {
+    if messages
+        .read()
+        .any(|event| matches!(event, Event::SystemWillPowerOff))
+    {
+        info!("macOS is powering off, restarting or logging out: saving the session now");
+        saver.save(SaveKind::PowerOff);
+        commands.insert_resource(SaveFreeze {
+            until: saver.time.elapsed() + FREEZE_FOR,
+        });
     }
 }
 

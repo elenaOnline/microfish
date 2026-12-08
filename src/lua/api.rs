@@ -808,7 +808,8 @@ fn config_to_lua_table(lua: &Lua, config: &Config) -> mlua::Result<Table> {
     restore.set("enabled", config.restore_enabled())?;
     restore.set(
         "startup_grace_ms",
-        u64::try_from(config.restore_startup_grace().as_millis()).unwrap_or(2000),
+        u64::try_from(config.restore_startup_grace().as_millis())
+            .unwrap_or(crate::config::DEFAULT_RESTORE_WINDOW_MS),
     )?;
     restore.set("missing_windows", "ignore")?;
     root.set("restore", restore)?;

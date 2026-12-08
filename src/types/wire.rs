@@ -24,10 +24,23 @@ pub const SERVICE_NAME: &str = "com.github.karinushka.paneru";
 /// build can run beside an installed one.
 pub const SERVICE_ENV: &str = "PANERU_MACH_SERVICE";
 
+/// The service the bundled Microfish engine publishes (its launch agent sets
+/// [`SERVICE_ENV`] to it).
+pub const MICROFISH_SERVICE_NAME: &str = "net.webreceptor.microfish.engine";
+
+/// The service name used when [`SERVICE_ENV`] is unset. A Microfish build
+/// (`--features microfish`) defaults to its own engine's service, so running
+/// the bundled engine's CLI by hand (`Microfish Engine query state`) reaches
+/// the running engine instead of reporting that nothing is running.
+#[cfg(feature = "microfish")]
+pub const DEFAULT_SERVICE_NAME: &str = MICROFISH_SERVICE_NAME;
+#[cfg(not(feature = "microfish"))]
+pub const DEFAULT_SERVICE_NAME: &str = SERVICE_NAME;
+
 /// The service name to use, honouring [`SERVICE_ENV`].
 #[must_use]
 pub fn service_name() -> String {
-    std::env::var(SERVICE_ENV).unwrap_or_else(|_| SERVICE_NAME.to_string())
+    std::env::var(SERVICE_ENV).unwrap_or_else(|_| DEFAULT_SERVICE_NAME.to_string())
 }
 
 /// The wire format: `MessagePack`, with struct fields written as names.

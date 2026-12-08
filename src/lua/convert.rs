@@ -260,7 +260,8 @@ impl TryFrom<&Event> for LuaEvent {
             | Event::RowDrop { .. }
             | Event::StateSubscribe { .. }
             | Event::ScriptState { .. }
-            | Event::CancelKeyboardFocusHandoff => return Err(NotMarshallable),
+            | Event::CancelKeyboardFocusHandoff
+            | Event::SystemWillPowerOff => return Err(NotMarshallable),
         })
     }
 }

@@ -326,6 +326,19 @@ impl Windows<'_, '_> {
             .map(|(window, entity, _, _)| (window, entity))
     }
 
+    /// Windows session restore may place: the managed ones and the ones
+    /// floating. A floating window can be one an app float rule floated as it
+    /// arrived, and a window that was tiled in the saved session goes back to
+    /// its tile over such a rule. Minimized and hidden windows are left alone.
+    pub fn restore_candidates_iter(&self) -> impl Iterator<Item = (&Window, Entity, &ChildOf)> {
+        self.all
+            .iter()
+            .filter_map(|(window, entity, childof, unmanaged)| {
+                matches!(unmanaged, None | Some(Unmanaged::Floating))
+                    .then_some((window, entity, childof))
+            })
+    }
+
     pub fn managed_iter(&self) -> impl Iterator<Item = (&Window, Entity, &ChildOf)> {
         self.all
             .iter()

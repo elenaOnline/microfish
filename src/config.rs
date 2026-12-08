@@ -70,6 +70,9 @@ pub static CONFIGURATION_FILE: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     }))
 });
 
+/// Default `restore.startup_grace_ms`: two minutes.
+pub const DEFAULT_RESTORE_WINDOW_MS: u64 = 120_000;
+
 const DEFAULT_CONFIGURATION: &str = "# Paneru configuration\n\n[options]\n\n[bindings]\n";
 
 fn default_configuration_file() -> std::io::Result<PathBuf> {
@@ -718,13 +721,16 @@ impl Config {
             .unwrap_or(true)
     }
 
+    /// How long a startup restore keeps looking for saved windows that have
+    /// not appeared yet (apps reopen theirs over tens of seconds after login).
+    /// It ends sooner once every saved window is placed.
     pub fn restore_startup_grace(&self) -> Duration {
         Duration::from_millis(
             self.inner()
                 .restore
                 .as_ref()
                 .and_then(|restore| restore.startup_grace_ms)
-                .unwrap_or(2000),
+                .unwrap_or(DEFAULT_RESTORE_WINDOW_MS),
         )
     }
 
@@ -2511,7 +2517,7 @@ fn test_restore_config_defaults() {
     let config = Config::try_from("[options]\n\n[bindings]\n").expect("config should parse");
 
     assert!(config.restore_enabled());
-    assert_eq!(config.restore_startup_grace(), Duration::from_secs(2));
+    assert_eq!(config.restore_startup_grace(), Duration::from_mins(2));
     assert_eq!(
         config.restore_missing_windows(),
         MissingWindowBehavior::Ignore

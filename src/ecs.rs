@@ -29,7 +29,6 @@ use crate::commands::register_commands;
 use crate::config::snippet::SnippetDialect;
 use crate::config::{CONFIGURATION_FILE, Config, InitialWindowWidth, WindowParams};
 use crate::ecs::layout::LayoutStrip;
-use crate::ecs::state::PaneruState;
 use crate::errors::Result;
 use crate::events::{Event, EventSender, InputEvent};
 #[cfg(feature = "lua")]
@@ -55,6 +54,7 @@ pub mod script_state;
 pub mod scroll;
 pub mod state;
 pub(crate) mod systems;
+pub(crate) mod title_norm;
 mod triggers;
 pub(crate) mod view_history;
 pub mod workspace;
@@ -249,6 +249,13 @@ pub fn register_triggers(app: &mut bevy::app::App) {
             triggers::refresh_configuration_trigger,
             triggers::theme_change_trigger,
             triggers::window_resize_verifier,
+        ),
+    );
+    app.add_systems(
+        Update,
+        (
+            state::requested_state_save.run_if(resource_exists::<state::SaveSoon>),
+            state::power_off_state_save,
         ),
     );
     app.add_observer(triggers::window_unmanaged_trigger)
@@ -904,11 +911,12 @@ pub fn setup_bevy_app(sender: EventSender, receiver: Receiver<Event>) -> Result<
         SnippetDialect::Toml
     });
 
-    if let Some(previous_state) =
-        PaneruState::load_from_file(&PaneruState::default_state_file_path())
-    {
+    let session_files = state::SessionFiles::default_location();
+    if let Some((previous_state, source)) = session_files.load() {
         app.insert_resource(previous_state);
+        app.insert_resource(restore::RestoreSource(source));
     }
+    app.insert_resource(session_files);
 
     // Overwrites the empty store `register_commands` put there, which is what
     // the mock harness keeps: only the real app reads the user's file.

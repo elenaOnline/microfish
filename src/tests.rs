@@ -8,6 +8,7 @@ mod mission_control;
 mod mocks;
 mod panels;
 mod parking;
+mod reboot_restore;
 mod review_a;
 mod review_beh2;
 mod row_move_new_row;

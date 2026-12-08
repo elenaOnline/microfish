@@ -26,6 +26,7 @@ fn test_startup_restore_rebuilds_virtual_workspace_layout() {
     let state = PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![SavedDisplay {
             display_id: TEST_DISPLAY_ID,
@@ -89,6 +90,7 @@ fn test_startup_restore_keeps_unmatched_windows_on_the_restored_row() {
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![saved_display(TEST_DISPLAY_ID, true)],
         workspaces: vec![SavedWorkspace {
@@ -140,6 +142,7 @@ fn test_startup_restore_keeps_fullscreen_separate_from_unmatched_windows() {
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![saved_display(TEST_DISPLAY_ID, true)],
         workspaces: vec![SavedWorkspace {
@@ -195,6 +198,7 @@ fn test_startup_restore_prefers_existing_workspace_parent_before_saved_or_active
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(EXT_DISPLAY_ID),
         displays: vec![
             saved_display(EXT_DISPLAY_ID, true),
@@ -268,6 +272,7 @@ fn test_startup_restore_preserves_saved_display_when_present() {
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(EXT_DISPLAY_ID),
         displays: vec![
             saved_display(EXT_DISPLAY_ID, true),
@@ -338,6 +343,7 @@ fn test_startup_restore_keeps_current_native_workspace_active_across_multiple_wo
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![
             saved_display(TEST_DISPLAY_ID, true),
@@ -414,7 +420,43 @@ fn test_startup_restore_keeps_current_native_workspace_active_across_multiple_wo
 }
 
 #[test]
-fn test_restore_resource_is_removed_after_grace_period() {
+fn test_restore_stays_pending_while_a_saved_window_is_missing_then_ends() {
+    let mut harness = TestHarness::new().with_windows(1);
+    harness
+        .app
+        .world_mut()
+        .insert_resource(state_with_strips(vec![SavedStrip {
+            side_tabs: false,
+            virtual_index: 0,
+            columns: vec![
+                SavedColumn::Single(saved_window(0)),
+                SavedColumn::Single(saved_window(1)),
+            ],
+        }]));
+
+    // Window 1 has not come back: the plan waits for it, well past the old
+    // two-second grace period.
+    harness.advance(Duration::from_secs(30));
+    assert!(
+        harness
+            .app
+            .world()
+            .contains_resource::<crate::ecs::restore::SessionRestore>()
+    );
+
+    // And gives up once the restore window (two minutes by default) ends.
+    harness.advance(Duration::from_secs(95));
+    assert!(
+        !harness
+            .app
+            .world()
+            .contains_resource::<crate::ecs::restore::SessionRestore>()
+    );
+    assert!(!harness.app.world().contains_resource::<PaneruState>());
+}
+
+#[test]
+fn test_restore_ends_as_soon_as_every_saved_window_is_placed() {
     let mut harness = TestHarness::new().with_windows(1);
     harness
         .app
@@ -425,18 +467,7 @@ fn test_restore_resource_is_removed_after_grace_period() {
             columns: vec![SavedColumn::Single(saved_window(0))],
         }]));
 
-    // Well inside the two-second default grace period.
     harness.advance(Duration::from_millis(500));
-
-    assert!(
-        harness
-            .app
-            .world()
-            .contains_resource::<crate::ecs::restore::SessionRestore>()
-    );
-
-    // And comfortably past the far end of it.
-    harness.advance(Duration::from_secs(3));
 
     assert!(
         !harness
@@ -613,6 +644,7 @@ fn test_startup_restore_keeps_one_selected_row_and_hides_inactive_rows() {
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![saved_display(TEST_DISPLAY_ID, true)],
         workspaces: vec![SavedWorkspace {
@@ -679,6 +711,7 @@ fn test_startup_restore_keeps_the_selection_on_the_row_on_screen() {
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![saved_display(TEST_DISPLAY_ID, true)],
         workspaces: vec![SavedWorkspace {
@@ -726,6 +759,7 @@ fn test_startup_restore_keeps_emptied_baseline_row() {
     harness.world().insert_resource(PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![saved_display(TEST_DISPLAY_ID, true)],
         workspaces: vec![SavedWorkspace {
@@ -781,6 +815,7 @@ fn state_with_strips(strips: Vec<SavedStrip>) -> PaneruState {
     PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![saved_display(TEST_DISPLAY_ID, true)],
         workspaces: vec![SavedWorkspace {

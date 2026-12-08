@@ -195,6 +195,8 @@ pub enum Event {
     MenuBarHiddenChanged { msg: String },
     /// The system has woken from sleep.
     SystemWoke { msg: String },
+    /// macOS is about to power off, restart or log out (the user chose it).
+    SystemWillPowerOff,
 
     /// The system appearance (Light/Dark mode) has changed.
     ThemeChanged,

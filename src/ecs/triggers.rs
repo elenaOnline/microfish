@@ -1349,6 +1349,7 @@ pub(super) fn apply_window_defaults(
 }
 
 #[instrument(level = Level::DEBUG, skip_all)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply_window_positions(
     added: Populated<Entity, Added<Window>>,
     mut workspaces: Query<(&mut LayoutStrip, Has<ActiveWorkspaceMarker>)>,
@@ -1356,6 +1357,7 @@ pub(super) fn apply_window_positions(
     initializing: Option<Res<Initializing>>,
     restore: Option<Res<crate::ecs::restore::SessionRestore>>,
     restoration: Option<Res<PaneruState>>,
+    restored: Query<(), With<crate::ecs::restore::RestoredBySession>>,
     mut ctx: WindowCtx,
 ) {
     for entity in added {
@@ -1380,6 +1382,7 @@ pub(super) fn apply_window_positions(
             app,
             restore.as_deref(),
             restoration.as_deref(),
+            restored.contains(entity),
             &ctx.config,
         ) {
             continue;

@@ -136,6 +136,12 @@ define_class!(
             _ = self.ivars().events.send(msg);
         }
 
+        /// Called when macOS is about to power off, restart or log out.
+        #[unsafe(method(willPowerOff:))]
+        fn system_will_power_off(&self, _: &NSObject) {
+            _ = self.ivars().events.send(Event::SystemWillPowerOff);
+        }
+
         /// Called when the menu bar hiding state changes.
         ///
         /// # Arguments
@@ -289,6 +295,7 @@ impl WorkspaceObserver {
                 "NSWorkspaceDidUnhideApplicationNotification",
             ),
             (sel!(didWake:), "NSWorkspaceDidWakeNotification"),
+            (sel!(willPowerOff:), "NSWorkspaceWillPowerOffNotification"),
         ];
         let shared_ws = NSWorkspace::sharedWorkspace();
         let notification_center = shared_ws.notificationCenter();

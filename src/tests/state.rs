@@ -83,6 +83,7 @@ fn test_state_serialization() {
     let state = PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![SavedDisplay {
             display_id: TEST_DISPLAY_ID,
@@ -129,6 +130,7 @@ fn test_state_restoration() {
     let state = PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: None,
         displays: Vec::new(),
         workspaces: vec![SavedWorkspace {
@@ -301,6 +303,7 @@ fn test_state_save_is_loadable_from_path() {
     let state = PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: vec![SavedDisplay {
             display_id: TEST_DISPLAY_ID,
@@ -508,6 +511,7 @@ fn restore_state(workspaces: Vec<SavedWorkspace>) -> PaneruState {
     PaneruState {
         version: 2,
         timestamp: 123_456_789,
+        degraded: false,
         active_display_id: Some(TEST_DISPLAY_ID),
         displays: Vec::new(),
         workspaces,
@@ -540,7 +544,6 @@ fn current_window(
         pid,
         bundle_id: bundle_id.to_string(),
         title: title.to_string(),
-        identifier: "main".to_string(),
         role: "AXWindow".to_string(),
         subrole: "AXStandardWindow".to_string(),
     }

@@ -26,9 +26,10 @@ use mlua::prelude::*;
 static SERVICE: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(wire::service_name()));
 
 fn service_name() -> String {
-    SERVICE
-        .lock()
-        .map_or_else(|_| wire::SERVICE_NAME.to_string(), |guard| guard.clone())
+    SERVICE.lock().map_or_else(
+        |_| wire::DEFAULT_SERVICE_NAME.to_string(),
+        |guard| guard.clone(),
+    )
 }
 
 fn connect() -> LuaResult<Sender<Request>> {
