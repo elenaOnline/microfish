@@ -9,6 +9,9 @@ in columns on a strip that scrolls sideways. A column can hold a stack or a set 
 rows put several strips on one display. A three-finger swipe scrolls the strip, and a minimap shows
 where you are.
 
+**[webreceptor.net/microfish](https://webreceptor.net/microfish/)** is Microfish's page: the tour as
+playing clips, the keys, install steps and the download.
+
 It has two parts:
 
 - **The engine** is a patched build of [Paneru](https://github.com/karinushka/paneru), a Rust/Bevy
@@ -25,8 +28,8 @@ The name is a play on microfiche.
 
 - [Microfish-0.1.0-beta.1.zip](https://github.com/elenaOnline/microfish/releases/download/v0.1.0-beta.1/Microfish-0.1.0-beta.1.zip)
   (11.0 MB), for Apple silicon Macs on macOS 15 or later. It has only been tested on macOS 27.
-- The download button on [elenaonline.github.io/microfish](https://elenaonline.github.io/microfish/) looks
-  up the newest build, beta or not. The [releases page](https://github.com/elenaOnline/microfish/releases)
+- The download button on [webreceptor.net/microfish](https://webreceptor.net/microfish/) looks up the
+  newest build, beta or not. The [releases page](https://github.com/elenaOnline/microfish/releases)
   lists all of them.
 
 Microfish is in beta. There is no stable release yet.

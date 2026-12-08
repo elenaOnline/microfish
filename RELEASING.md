@@ -44,9 +44,11 @@ Sparkle compares build numbers only: **a build number is never reused and never 
    ```
    Push one tag at a time and wait for the run to finish: runs publish one by one, and a run that is
    waiting behind another is replaced if a third arrives (re-run it from the Actions tab).
-   If the `release` environment has a required reviewer (below), the **build** job and the **publish**
-   job each wait for your approval: Actions, the run, **Review deployments**, tick `release`, **Approve
-   and deploy**. Check that the run is for the tag you pushed before approving.
+   The `release` environment has no required reviewer (since 2026-12-07, below), so a pushed tag builds and
+   publishes on its own. Only you can push a release tag (the tag ruleset), which is the gate.
+   Optional: write this release's own notes first in `app/Packaging/release-notes/<tag>.md` (plain text,
+   one note per line) and commit them on the tagged commit. The update dialog shows them as a list (they
+   go into the signed appcast), and the GitHub release page shows them above the generated change list.
 4. Watch Actions, Release. When it is green: the GitHub release `Microfish 0.1.0-beta.1` is a
    pre-release with `Microfish-0.1.0-beta.1.zip`, and `appcast.xml` on the `appcast` branch has the item.
    People with "Get beta updates" on are offered it.
@@ -158,7 +160,7 @@ gh workflow run release.yml --ref rehearsal-2 -f rehearsal=true -f dry_run=false
   -f tag=v0.1.0-beta.1 -f artifact_key="$pub"
 ```
 
-`tag` is the version the build carries; it need not exist. If the environment has a required reviewer,
+`tag` is the version the build carries; it need not exist. If the environment ever has a required reviewer again,
 approve the **build** job (only it enters `release`; there is no publish job). Then:
 
 ```sh
@@ -239,16 +241,23 @@ Sparkle never downgrades. Rolling back means two things:
 **Why an environment, not repository secrets.** A repository secret is readable by any workflow run in the
 repository, including one from a branch or tag whose workflow file somebody just changed. An environment
 secret is handed only to a job that names the environment, and only if the run passes the environment's
-rules: here, the run's ref must be a `v*` **tag**, and optionally you must approve it. So a modified
-workflow on a branch gets nothing, and a leaked write token alone cannot ship a signed build. The cost for
-a solo maintainer is one extra click per job (two per release) if you turn on the reviewer. Dry runs use
-`release-dry-run`, which GitHub creates empty on first use.
+rules: here, the run's ref must be a `v*` (or `rehearsal-*`) **tag**, and only an admin can create one (the
+tag ruleset). So a modified workflow on a branch gets nothing, and a write token without admin rights cannot
+ship a signed build. Dry runs use `release-dry-run`, which GitHub creates empty on first use.
+
+**No required reviewer (decided 2026-12-07).** The environment used to require an approval for each of the
+build and publish jobs. That gate stalled silently: `v0.1.0-beta.2`'s run waited unapproved for 13 hours and
+was cancelled, and `v0.1.0-beta.3`'s waited nine days before anyone noticed. Nothing told anyone a release
+was waiting, and the approvals were being clicked by agents with the maintainer's own token anyway, so the
+gate added delay without adding a second person. The protected tag is the real gate: pushing a `v*` tag
+already requires admin rights. If a second approver ever joins, turn the reviewer back on (step 2 below)
+and watch for waiting runs: `gh run list --workflow release.yml --status waiting`.
 
 **Current state (2026-10-28).** The repository is public, which makes environments, their tag rules,
 required reviewers and rulesets free. All of the below exists, created through the GitHub API (the same
 settings as the clicks): ruleset `Release tags` (Active; targets `v*` and `rehearsal-*`; creation, update,
-deletion restricted; Repository admin bypass), environment `release` (tag rules `v*` and `rehearsal-*`,
-required reviewer `elenaOnline`), and its six secrets. Check with
+deletion restricted; Repository admin bypass), environment `release` (tag rules `v*` and `rehearsal-*`;
+no required reviewer since 2026-12-07, see above), and its six secrets. Check with
 `gh api repos/elenaOnline/microfish/rulesets`, `gh api repos/elenaOnline/microfish/environments` and
 `gh secret list --env release` (names only).
 
@@ -262,9 +271,8 @@ required reviewer `elenaOnline`), and its six secrets. Check with
 2. **Environment.** https://github.com/elenaOnline/microfish/settings/environments, **New environment**,
    Name `release`, **Configure environment**. Under **Deployment branches and tags** choose **Selected
    branches and tags**, **Add deployment branch or tag rule**, Ref type **Tag**, Name pattern `v*`,
-   **Add rule**; again for `rehearsal-*` (rehearsals, above). Under **Deployment protection rules** tick **Required reviewers**, add `elenaOnline`,
-   **Save protection rules** (leave "Prevent self-review" off: you are the only maintainer). Leave the wait
-   timer off. Optional but recommended: the reviewer rule; without it the tag rule and ruleset still hold.
+   **Add rule**; again for `rehearsal-*` (rehearsals, above). Leave **Required reviewers** and the wait timer
+   off (see "No required reviewer" above); the tag rule and the ruleset are the gate.
 3. **Secrets, in that environment.** On the same page, under **Environment secrets**, **Add environment
    secret** for each name in the table. Not under Secrets and variables, Actions, Repository secrets.
    If you already added repository secrets, delete them there afterwards.

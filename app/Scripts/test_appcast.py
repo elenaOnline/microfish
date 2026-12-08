@@ -72,6 +72,15 @@ class AppcastTests(unittest.TestCase):
         self.assertIn("Microfish 0.1.0-beta.2", text)
         self.assertEqual(appcast.check(self.path), [])
 
+    def test_embedded_notes_carry_the_release_highlights(self):
+        self.add("v0.1.0-beta.2", notes_kind="embedded",
+                 highlights="# heading is skipped\n- Comes back after a restart\n\nKeeps <your> layout\n")
+        (item,) = self.items()
+        text = item.find("description").text
+        self.assertTrue(text.startswith("<ul><li>Comes back after a restart</li><li>Keeps &lt;your&gt; layout</li></ul>"))
+        self.assertIn("releases/tag/v0.1.0-beta.2", text)
+        self.assertEqual(appcast.check(self.path), [])
+
     def test_a_signed_feed_can_be_updated(self):
         # sign_update appends comments and rewrites the file; the next release must still be able to add to it
         self.add("v0.1.0-beta.1")
