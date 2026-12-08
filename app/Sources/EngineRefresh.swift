@@ -76,7 +76,8 @@ final class EngineRefresh {
         }
         for _ in 0..<statePolls {
             if engine.queryState(timeout: 2) != nil {
-                // Allow the engine's two-second session-restore grace period to finish.
+                // Give the restore's first pass a moment. Windows that are not there yet stay in the engine's
+                // pending plan (and in what it saves) for up to two minutes; Refresh need not wait for them.
                 sleep(restoreGrace)
                 guard let after = engine.queryState(timeout: 2) else { break }
                 try? after.write(to: backup.appendingPathComponent("state-after.json"), atomically: true, encoding: .utf8)
