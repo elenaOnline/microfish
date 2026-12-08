@@ -1153,6 +1153,12 @@ final class Navigator: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   #if !NAVIGATOR_TESTS
   restartEngineAfterAbortedUpdate = { [weak self] in self?.startEngine() }
   startEngine()
+  // First launch of the version with "Open Microfish at login": register once (default on). Never again after that.
+  DispatchQueue.global(qos:.utility).async {
+   let outcome=LoginItemMigration.runIfNeeded(service:SMMainAppService(),defaults:.standard,installed:InstallLocation.currentBundleIsInstalled())
+   NSLog("Navigator launch: login item %@",String(describing:outcome))
+   DispatchQueue.main.async { LoginItemModel.shared.refresh() }
+  }
   #endif
  }
  #if !NAVIGATOR_TESTS
@@ -1161,7 +1167,7 @@ final class Navigator: NSObject, NSApplicationDelegate, NSMenuItemValidation {
  func startEngine() {
   let control=engineControl
   DispatchQueue.global(qos:.userInitiated).async {
-   let outcome=control.start()
+   let outcome=control.startRetryingOnce()
    NSLog("Navigator launch: engine %@",String(describing:outcome))
    guard let alert=EngineAlert.forStart(outcome) else { return }
    DispatchQueue.main.async { alert.present { control.openLoginItemsSettings() } }

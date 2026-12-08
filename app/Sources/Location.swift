@@ -46,6 +46,16 @@ enum InstallLocation {
         return probe(url as CFURL, &result, nil) && result
     }
 
+    /// True only for a real installed Microfish.app (in an Applications folder, not translocated or on a disk image),
+    /// and never for a developer run that skipped the location check. Login item registration requires this.
+    static func currentBundleIsInstalled(_ bundle: Bundle = .main, env: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        guard bundle.bundleURL.pathExtension == "app", bundle.bundleIdentifier == MicrofishPaths.appIdentifier,
+              !overrideActive(env) else { return false }
+        let url = bundle.bundleURL
+        return problem(bundlePath: url.path, isTranslocated: systemSaysTranslocated(url), isReadOnlyVolume: isOnReadOnlyVolume(url),
+                       applicationRoots: applicationRoots(home: NSHomeDirectory())) == nil
+    }
+
     static func isOnReadOnlyVolume(_ url: URL) -> Bool {
         // Both: the resource key misses the sealed system volume, the mount flag is what `mount` reports.
         if (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true { return true }
@@ -92,6 +102,14 @@ enum SingleInstance {
         }
         return others.filter { $0.pid != me.pid && outranks($0, me) }.min { outranks($0, $1) }
     }
+
+    /// Two copies started within seconds of each other (a login item and a leftover one both firing at login) are a
+    /// double launch, not a user reopening the app: the loser leaves silently instead of asking the winner to
+    /// open Settings. Unknown launch dates count as a reopen.
+    static func isSimultaneousStart(me: RunningInstance, winner: RunningInstance, within seconds: TimeInterval = 10) -> Bool {
+        guard let a = me.launchDate, let b = winner.launchDate else { return false }
+        return abs(a.timeIntervalSince(b)) <= seconds
+    }
 }
 
 #if !NAVIGATOR_TESTS
@@ -129,6 +147,10 @@ enum LaunchGate {
         func instance(_ app: NSRunningApplication) -> RunningInstance { RunningInstance(pid: app.processIdentifier, launchDate: app.launchDate) }
         guard let winner = SingleInstance.survivor(me: instance(me), others: all.filter { $0.processIdentifier != me.processIdentifier && !$0.isTerminated }.map(instance)),
               let other = all.first(where: { $0.processIdentifier == winner.pid }) else { return false }
+        if SingleInstance.isSimultaneousStart(me: instance(me), winner: winner) {
+            NSLog("Navigator launch: another Microfish started with this one (pid %d); leaving quietly", winner.pid)
+            return true
+        }
         NSLog("Navigator launch: another Microfish is running (pid %d); handing over", winner.pid)
         if let url = other.bundleURL {
             let configuration = NSWorkspace.OpenConfiguration(); configuration.activates = true
