@@ -7,6 +7,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Updates for Microfish.</description>
     <language>en</language>
     <item>
+      <title>Microfish 0.1.0-beta.3</title>
+      <pubDate>Tue, 08 Dec 2026 05:02:36 GMT</pubDate>
+      <sparkle:version>10003</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-beta.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:channel>beta</sparkle:channel>
+      <description>&lt;p&gt;Microfish 0.1.0-beta.3 is a beta (pre-release). Its notes are on &lt;a href="https://github.com/elenaOnline/microfish/releases/tag/v0.1.0-beta.3"&gt;the GitHub release page&lt;/a&gt;.&lt;/p&gt;</description>
+      <enclosure url="https://github.com/elenaOnline/microfish/releases/download/v0.1.0-beta.3/Microfish-0.1.0-beta.3.zip" length="11046429" type="application/octet-stream" sparkle:edSignature="rAZTjO4UlJaVedoz/XFfLEJooz8Qm/pWCZlmzXpGLcCIgtjUW9ZjBf7NUZNyxo04mI1+bSA908UOv4IhPVfhAQ=="></enclosure>
+    </item>
+    <item>
       <title>Microfish 0.1.0-beta.1</title>
       <pubDate>Thu, 29 Oct 2026 07:35:34 GMT</pubDate>
       <sparkle:version>10001</sparkle:version>
@@ -19,6 +30,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: vmeRvUJzLt4RDgoAVLaaxrXkB4erEi5htoi35OI3cNY8RMnx93XX7uyUdGGeAZRHWtSapUMdOxBX+d6bEKH1Dg==
-length: 1548
+edSignature: p/lFjRS+yCiiv4eS/lXrVcJuAwDMjSNKbxxOFl+YwrVzg0R9wT3HqEb4AHqcEWrL6LgdeK3ApIvvsFYdfFqZAw==
+length: 2517
 -->
