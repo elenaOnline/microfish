@@ -26,8 +26,8 @@ The name is a play on microfiche.
 
 [![Newest release, including betas](https://img.shields.io/github/v/release/elenaOnline/microfish?include_prereleases&label=download)](https://github.com/elenaOnline/microfish/releases)
 
-- [Microfish-0.1.0-beta.1.zip](https://github.com/elenaOnline/microfish/releases/download/v0.1.0-beta.1/Microfish-0.1.0-beta.1.zip)
-  (11.0 MB), for Apple silicon Macs on macOS 15 or later. It has only been tested on macOS 27.
+- [Microfish-0.1.0-beta.4.zip](https://github.com/elenaOnline/microfish/releases/download/v0.1.0-beta.4/Microfish-0.1.0-beta.4.zip)
+  (11.1 MB), for Apple silicon Macs on macOS 15 or later. It has only been tested on macOS 27.
 - The download button on [webreceptor.net/microfish](https://webreceptor.net/microfish/) looks up the
   newest build, beta or not. The [releases page](https://github.com/elenaOnline/microfish/releases)
   lists all of them.
@@ -43,6 +43,8 @@ Microfish is in beta. There is no stable release yet.
 3. If Microfish says it needs your approval, open **System Settings › General › Login Items & Extensions**
    and allow the Microfish background item (it may be listed as **Microfish** or **Microfish Engine**), then
    open Microfish again.
+   Microfish opens at login from now on, so it is back after a restart; macOS shows a "Login Item Added"
+   notice once. Turn it off in **Settings › Behavior › Open Microfish at login**.
 4. When the alert "Allow Microfish to Control Windows" appears, choose **Continue**. Then turn on both
    **Microfish Engine** and **Microfish** in **System Settings › Privacy & Security › Device Control and
    Data Access**. On macOS before 27 that pane is called **Accessibility**. The engine moves and resizes
@@ -188,7 +190,7 @@ In **Settings › Updates**, **Automatically check for updates** is on by defaul
 download and install updates** is off. **Check for Updates…** is in the menu-bar menu.
 
 **Get beta updates** is off by default. Every release so far is a beta, so a copy of
-`0.1.0-beta.1` is offered nothing newer until you turn that switch on. With it on, Microfish also offers
+a beta is offered nothing newer until you turn that switch on. With it on, Microfish also offers
 pre-releases, which are tested builds from `main` that later become the next stable version. Turning betas
 off never downgrades you: you stay on the beta until a newer stable version arrives.
 
@@ -221,7 +223,7 @@ off never downgrades you: you stay on the beta until a newer stable version arri
 
 ## Known limits
 
-- This is a beta. There is no stable release, and the only version so far is `0.1.0-beta.1`.
+- This is a beta. There is no stable release; the newest beta is `0.1.0-beta.4`.
 - Apple silicon only.
 - Nothing before macOS 27 has been tested, although it is built for 15.
 - Rows are off by default, and rows are marked experimental in the engine's own documentation.

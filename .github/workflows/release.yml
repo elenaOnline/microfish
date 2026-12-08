@@ -468,7 +468,11 @@ jobs:
             echo "gh release create flags: ${flags[*]}"
             # This release's own notes (app/Packaging/release-notes/<tag>.md), when written, go above the generated list.
             notes=()
-            if [ -f "app/Packaging/release-notes/${TAG}.md" ]; then notes=(--notes-file "app/Packaging/release-notes/${TAG}.md"); fi
+            if [ -f "app/Packaging/release-notes/${TAG}.md" ]; then
+              # One note per line in the file; a Markdown list on the release page.
+              sed -E '/^[[:space:]]*(#|$)/d; s/^[[:space:]]*([-*][[:space:]]+)?/- /' "app/Packaging/release-notes/${TAG}.md" > "$RUNNER_TEMP/notes.md"
+              notes=(--notes-file "$RUNNER_TEMP/notes.md")
+            fi
             gh release create "$TAG" "$zip" --verify-tag --title "Microfish ${SHORT}" --generate-notes ${notes[@]+"${notes[@]}"} "${flags[@]}"
           fi
       - name: Add the item to the appcast, sign the appcast, push the appcast branch
