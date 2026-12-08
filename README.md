@@ -262,7 +262,7 @@ headless tests, run `python3 app/Tests/run.py`. To run the engine's tests, run `
 | `app/Packaging/` | Info.plists, entitlements, the engine's launch agent |
 | `app/Scripts/` | Build, package, version, appcast and release scripts |
 | `app/Tests/` | Headless tests: no windows, nothing on screen |
-| `docs/` | The GitHub Pages site and its media |
+| `docs/` | The README's media, and a GitHub Pages redirect to [webreceptor.net/microfish](https://webreceptor.net/microfish/) |
 | `PANERU-README.md`, `ARCHITECTURE.md`, `CONFIGURATION.md`, `SCRIPTING.md` | Paneru's own documentation, which still describes the engine |
 
 ## Credits

@@ -84,11 +84,13 @@ don't touch them.
 
 - **Homebrew cask**, in the separate repository elenaOnline/homebrew-tap (`Casks/microfish.rb`): set
   `version` and `sha256` (`shasum -a 256` of the published zip). That repository's README has the steps.
-- **README.md**: the direct download link and its size in the Download section. The badge and the Pages
-  site (`docs/index.html`) resolve the newest release themselves; the site's fallback link, which is used
-  only when the GitHub API can't be reached, is the same zip, so update it too.
+- **README.md**: the direct download link and its size in the Download section. The badge and the page at
+  https://webreceptor.net/microfish/ resolve the newest release themselves. That page is not in this
+  repository; its fallback links, which are used only when the GitHub API can't be reached, name the
+  same zip and its version, so they need updating where the page is kept.
 - **Pages** serves `docs/` from `main` (Settings › Pages › Build and deployment: Deploy from a branch,
-  `main`, `/docs`). Pushing to `main` redeploys it. The social preview image is `docs/media/social-preview.png`,
+  `main`, `/docs`). Pushing to `main` redeploys it. `docs/index.html` only redirects to
+  https://webreceptor.net/microfish/; `docs/media/` holds the README's pictures. The social preview image is `docs/media/social-preview.png`,
   uploaded by hand: https://github.com/elenaOnline/microfish/settings › General › Social preview › Edit ›
   Upload an image….
 - When a stable ships, change the wording that says there is no stable release yet (README Download and
