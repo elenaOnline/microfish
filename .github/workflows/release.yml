@@ -345,7 +345,8 @@ jobs:
           feed="$RUNNER_TEMP/release/appcast.xml"
           python3 -I app/Scripts/appcast.py add --appcast "$feed" --tag "$TAG" --zip "$ZIP" \
             --signing-output "$(cat "$RUNNER_TEMP/release/signature.txt")" \
-            --min-system "$(cat "$RUNNER_TEMP/release/min-macos.txt")" --notes embedded --repo "$REPO"
+            --min-system "$(cat "$RUNNER_TEMP/release/min-macos.txt")" --notes embedded --repo "$REPO" \
+            --highlights "app/Packaging/release-notes/${TAG}.md"
           python3 -I app/Scripts/appcast.py check "$feed"
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | app/Vendor/Sparkle/bin/sign_update --ed-key-file - "$feed" >/dev/null
           pub="$(plutil -extract SUPublicEDKey raw "$RUNNER_TEMP/zip-Info.plist")"
@@ -465,7 +466,10 @@ jobs:
               if printf '%s\n' "$stables" | python3 -I app/Scripts/version.py is-latest "$TAG"; then flags=(--latest); else flags=(--latest=false); fi
             fi
             echo "gh release create flags: ${flags[*]}"
-            gh release create "$TAG" "$zip" --verify-tag --title "Microfish ${SHORT}" --generate-notes "${flags[@]}"
+            # This release's own notes (app/Packaging/release-notes/<tag>.md), when written, go above the generated list.
+            notes=()
+            if [ -f "app/Packaging/release-notes/${TAG}.md" ]; then notes=(--notes-file "app/Packaging/release-notes/${TAG}.md"); fi
+            gh release create "$TAG" "$zip" --verify-tag --title "Microfish ${SHORT}" --generate-notes ${notes[@]+"${notes[@]}"} "${flags[@]}"
           fi
       - name: Add the item to the appcast, sign the appcast, push the appcast branch
         env:
@@ -489,6 +493,7 @@ jobs:
               --signing-output "$(cat release/signature.txt)" \
               --min-system "$(cat release/min-macos.txt)" \
               --notes embedded \
+              --highlights "app/Packaging/release-notes/${TAG}.md" \
               --repo "$REPO"
             python3 -I app/Scripts/appcast.py check "$wt/appcast.xml"
             # Sign the feed itself (the app requires it: SURequireSignedFeed). The key goes in on stdin.

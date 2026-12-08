@@ -20,6 +20,7 @@ Properties the release pipeline relies on:
   * the file is replaced atomically.
 """
 import argparse
+import html
 import datetime
 import email.utils
 import os
@@ -91,7 +92,16 @@ def parse_signing_output(text):
     return sig.group(1), int(length.group(1)) if length else None
 
 
-def build_item(v, repo, signature, length, min_system, hardware, date, notes_kind):
+def highlights_html(highlights):
+    """The release's own notes for the update dialog: one bullet per non-empty line ("- " optional), escaped."""
+    lines = [re.sub(r"^\s*[-*]\s+", "", line).strip() for line in (highlights or "").splitlines()]
+    lines = [line for line in lines if line and not line.startswith("#")]
+    if not lines:
+        return ""
+    return "<ul>" + "".join(f"<li>{html.escape(line)}</li>" for line in lines) + "</ul>"
+
+
+def build_item(v, repo, signature, length, min_system, hardware, date, notes_kind, highlights=None):
     item = ET.Element("item")
     ET.SubElement(item, "title").text = f"Microfish {v['short']}"
     ET.SubElement(item, "pubDate").text = date
@@ -107,7 +117,7 @@ def build_item(v, repo, signature, length, min_system, hardware, date, notes_kin
         # A signed feed covers its own <description>; a link to a GitHub release page cannot carry a signature,
         # and an app that requires a signed feed (SURequireSignedFeed) wants release notes signed too.
         kind = "beta (pre-release)" if v["channel"] == "beta" else "release"
-        ET.SubElement(item, "description").text = (
+        ET.SubElement(item, "description").text = highlights_html(highlights) + (
             f'<p>Microfish {v["short"]} is a {kind}. Its notes are on '
             f'<a href="{notes}">the GitHub release page</a>.</p>')
     else:
@@ -122,7 +132,7 @@ def build_item(v, repo, signature, length, min_system, hardware, date, notes_kin
 
 
 def add(path, tag, signature, length, repo=DEFAULT_REPO, min_system=DEFAULT_MIN_SYSTEM,
-        hardware="arm64", date=None, notes_kind="release"):
+        hardware="arm64", date=None, notes_kind="release", highlights=None):
     v = versionlib.parse(tag)
     if not signature or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", signature):
         raise AppcastError("the EdDSA signature is empty or not base64")
@@ -136,7 +146,7 @@ def add(path, tag, signature, length, repo=DEFAULT_REPO, min_system=DEFAULT_MIN_
         old = existing.find("pubDate")
         date = old.text if old is not None else None
     date = date or email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc), usegmt=True)
-    new = build_item(v, repo, signature, length, min_system, hardware, date, notes_kind)
+    new = build_item(v, repo, signature, length, min_system, hardware, date, notes_kind, highlights)
     if existing is not None:
         children = list(channel)
         children[children.index(existing)] = new
@@ -228,6 +238,8 @@ def main(argv=None):
     a.add_argument("--notes", choices=["release", "full", "embedded"], default="release",
                    help="release: sparkle:releaseNotesLink; full: sparkle:fullReleaseNotesLink (a Version History link); "
                         "embedded: a <description> inside the feed (what a signed feed needs)")
+    a.add_argument("--highlights", help="a text file of this release's notes, one per line, shown above the link "
+                                        "(embedded notes only; app/Packaging/release-notes/<tag>.md)")
     r = sub.add_parser("remove", help="delete the item for one release (rollback)")
     r.add_argument("--appcast", required=True)
     r.add_argument("--tag", required=True)
@@ -242,8 +254,12 @@ def main(argv=None):
                 sig, length = sig or s2, length or l2
             if args.zip and not length:
                 length = os.path.getsize(args.zip)
+            highlights = None
+            if args.highlights and os.path.exists(args.highlights):
+                with open(args.highlights, encoding="utf-8") as f:
+                    highlights = f.read()
             what = add(args.appcast, args.tag, sig, length, args.repo, args.min_system,
-                       args.hardware or None, args.date, args.notes)
+                       args.hardware or None, args.date, args.notes, highlights)
             print(f"{what} {args.tag} in {args.appcast}")
         elif args.cmd == "remove":
             n = remove(args.appcast, args.tag)
