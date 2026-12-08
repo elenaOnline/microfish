@@ -7,6 +7,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Updates for Microfish.</description>
     <language>en</language>
     <item>
+      <title>Microfish 0.1.0-beta.4</title>
+      <pubDate>Tue, 08 Dec 2026 05:55:59 GMT</pubDate>
+      <sparkle:version>10004</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-beta.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:channel>beta</sparkle:channel>
+      <description>&lt;ul&gt;&lt;li&gt;Microfish comes back after a restart: it opens at login (Settings › Behavior › Open Microfish at login, on by default; macOS shows a &amp;quot;Login Item Added&amp;quot; notice once).&lt;/li&gt;&lt;li&gt;Your layout comes back after a restart too: windows are recognised even with new window numbers and changed titles, and windows that apps reopen late go back into their rows, columns, tabs and stacks as they appear.&lt;/li&gt;&lt;li&gt;A restore that finds too few windows no longer replaces your saved layout; Refresh and relaunch keep it, and macOS restarting saves it first.&lt;/li&gt;&lt;li&gt;The float shortcut (Hyper+Space) floats that one window, not every window of its app. Apps floated whole by earlier builds are listed in Settings › Window Rules, where you can remove them.&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Microfish 0.1.0-beta.4 is a beta (pre-release). Its notes are on &lt;a href="https://github.com/elenaOnline/microfish/releases/tag/v0.1.0-beta.4"&gt;the GitHub release page&lt;/a&gt;.&lt;/p&gt;</description>
+      <enclosure url="https://github.com/elenaOnline/microfish/releases/download/v0.1.0-beta.4/Microfish-0.1.0-beta.4.zip" length="11138495" type="application/octet-stream" sparkle:edSignature="t9hQV9u3CHKTvcBpbnwq0zg3+ECQY8baBmRj/rpCVpBblBftqQvCoZqU4QOEzT6silHOvdHgYaIADRK3YdEvAA=="></enclosure>
+    </item>
+    <item>
       <title>Microfish 0.1.0-beta.3</title>
       <pubDate>Tue, 08 Dec 2026 05:02:36 GMT</pubDate>
       <sparkle:version>10003</sparkle:version>
@@ -30,6 +41,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: p/lFjRS+yCiiv4eS/lXrVcJuAwDMjSNKbxxOFl+YwrVzg0R9wT3HqEb4AHqcEWrL6LgdeK3ApIvvsFYdfFqZAw==
-length: 2517
+edSignature: 3uCMIiRbeUAgqddjPO7X0aDmKJHH8g1eZXNJ+27oAIKLQ5uKDQU/RDQNDWfExmMn9Q26J4XjfRT+6x7J+nGbDA==
+length: 4324
 -->
