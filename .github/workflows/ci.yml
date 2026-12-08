@@ -84,7 +84,7 @@ jobs:
         run: app/Scripts/fetch-sparkle.sh
       - name: Helper tests (headless)
         run: |
-          python3 app/Tests/run.py --src app/Sources --scratch "$RUNNER_TEMP/helper-tests" live press tabfix queue hudfix
+          python3 app/Tests/run.py --src app/Sources --scratch "$RUNNER_TEMP/helper-tests" live press tabfix queue hudfix floatrules
       - name: Signature tooling (throwaway keys)
         run: app/Scripts/test-signing.sh
       - name: Build, sign (ad-hoc) and verify the app

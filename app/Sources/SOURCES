@@ -1,5 +1,6 @@
 main.swift
 Paths.swift
+FloatRules.swift
 Provisioning.swift
 Location.swift
 EngineControl.swift

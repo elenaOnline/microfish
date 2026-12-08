@@ -2,7 +2,7 @@
 """Headless test runner for the Microfish helper. Builds app/Sources (+ a suite's test file) into a scratch dir and runs it.
 No windows, no Dock icons, no sound; nothing reaches launchd, SMAppService or a real engine (NAVIGATOR_TESTS builds refuse).
 Usage: app/Tests/run.py [--scratch DIR] [suite ...]
-Suites: provision engine location quit live press tabfix queue hudfix leak pixel (default: all that can run here), and
+Suites: provision engine location floatrules quit live press tabfix queue hudfix leak pixel (default: all that can run here), and
   hud drag spatial team: these four need test sources that live in the old workspace (work/*-tests.swift and
   polish/teams/minimap/tests), not in this repo; they are skipped with that reason.
   pixel needs a baseline tree of the old sources (--pixel-base DIR); without it, it is skipped.
@@ -43,6 +43,7 @@ LIB = ['Paths.swift', 'Provisioning.swift', 'Location.swift', 'EngineControl.swi
 def suite_provision(): return build('provision', (here/'provision-tests.swift').read_text(), others=LIB)
 def suite_engine(): return build('engine', (here/'engine-tests.swift').read_text(), others=LIB)
 def suite_location(): return build('location', (here/'location-tests.swift').read_text(), others=LIB)
+def suite_floatrules(): return build('floatrules', (here/'float-rules-tests.swift').read_text(), others=['Paths.swift', 'FloatRules.swift'])
 def suite_leak(): return here/'leak-churn.py'
 def suite_pixel(): return here/'pixel-diff.py'
 SKIPPED = {k: 'its test sources live in the old workspace (work/*-tests.swift, polish/teams/minimap/tests), not in this repo'
@@ -50,7 +51,7 @@ SKIPPED = {k: 'its test sources live in the old workspace (work/*-tests.swift, p
 SUITES = {'provision': suite_provision, 'engine': suite_engine, 'location': suite_location, 'quit': with_main('quit', 'quit-tests.swift'),
           'live': with_main('live', 'live-signals-tests.swift'), 'press': with_main('press', 'press-tests.swift'),
           'tabfix': with_main('tabfix', 'tab-fixes-tests.swift'), 'queue': with_main('queue', 'queue-tests.swift'),
-          'hudfix': with_main('hudfix', 'hud-final-tests.swift'), 'updatestop': with_main('updatestop', 'update-stop-tests.swift'), 'leak': suite_leak, 'pixel': suite_pixel}
+          'hudfix': with_main('hudfix', 'hud-final-tests.swift'), 'updatestop': with_main('updatestop', 'update-stop-tests.swift'), 'floatrules': suite_floatrules, 'leak': suite_leak, 'pixel': suite_pixel}
 wanted = a.suites or list(SUITES) + list(SKIPPED)
 for n in wanted:
     if n in SKIPPED: print(f'== suite {n}: SKIPPED ({SKIPPED[n]})'); continue
