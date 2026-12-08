@@ -546,6 +546,7 @@ fn current_window(
         title: title.to_string(),
         role: "AXWindow".to_string(),
         subrole: "AXStandardWindow".to_string(),
+        floating: false,
     }
 }
 

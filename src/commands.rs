@@ -1119,6 +1119,7 @@ fn manage_window(
     apps: Query<&Application>,
     config: Res<Config>,
     mut workspaces: Query<(&mut LayoutStrip, Has<ActiveWorkspaceMarker>)>,
+    floated_as: Query<&crate::config::sticky_float::FloatedAs>,
     mut commands: Commands,
 ) {
     if filter_window_operations(&mut messages, |op| matches!(op, Operation::Manage))
@@ -1151,12 +1152,17 @@ fn manage_window(
     let title = window.title().unwrap_or_default();
     if was_unmanaged && let Some(bundle_id) = &bundle_id {
         config.sticky_float().forget_window(bundle_id, &title);
+        if let Ok(crate::config::sticky_float::FloatedAs(floated)) = floated_as.get(entity) {
+            config.sticky_float().forget_window(bundle_id, floated);
+        }
     }
     if let Ok(mut entity_commands) = commands.get_entity(entity) {
         if was_unmanaged {
             entity_commands.try_remove::<Unmanaged>();
+            entity_commands.try_remove::<crate::config::sticky_float::FloatedAs>();
         } else {
             entity_commands.try_insert(Unmanaged::Floating);
+            entity_commands.try_insert(crate::config::sticky_float::FloatedAs(title.clone()));
         }
     }
     // Recorded only after the insert above has run its observer, so this

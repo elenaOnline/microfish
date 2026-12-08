@@ -38,7 +38,7 @@ use bevy::ecs::message::MessageReader;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::Has;
 use bevy::ecs::resource::Resource;
-use bevy::ecs::system::{Commands, Query, Res, ResMut};
+use bevy::ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy::time::{Time, Timer, TimerMode, Virtual};
 use objc2_core_graphics::CGDirectDisplayID;
 use tracing::{Level, debug, info, instrument, warn};
@@ -248,6 +248,10 @@ pub(crate) struct CurrentWindowIdentity {
     pub title: String,
     pub role: String,
     pub subrole: String,
+    /// Floating now (a float rule, or the user floated it). Such a window is
+    /// put back in a tile only when recognised by id or title, never by
+    /// order alone.
+    pub floating: bool,
 }
 
 impl CurrentWindowIdentity {
@@ -265,6 +269,7 @@ impl CurrentWindowIdentity {
             title: title.to_string(),
             role: "AXWindow".to_string(),
             subrole: "AXStandardWindow".to_string(),
+            floating: false,
         }
     }
 }
@@ -401,7 +406,7 @@ pub(crate) fn match_windows(
         let present: Vec<&CurrentWindowIdentity> = free_current
             .iter()
             .copied()
-            .filter(|window| window.bundle_id == bundle)
+            .filter(|window| window.bundle_id == bundle && !window.floating)
             .collect();
         if present.is_empty() {
             continue;
@@ -521,10 +526,24 @@ fn finish_restore(
     let placed = session.placed_count();
     let health = RestoreHealth::after_restore(placed, total, now);
     let verdict = if health.is_degraded(now) {
-        "fewer than half were found, so the saved layout is kept as the last good session"
+        "fewer than half were found: the saved layout is kept as the last good session, and the next start restores it"
+    } else if !health.trusted(now) {
+        "the saved layout is kept as the last good session until this one has been in use for half an hour"
     } else {
         "the layout becomes the last good session"
     };
+    if !health.trusted(now) && !session.state.degraded {
+        // Make sure the copy holds the whole layout that was being restored
+        // (it may be older, or missing on the first start after an upgrade).
+        let plan = session.state.clone();
+        commands.queue(move |world: &mut bevy::ecs::world::World| {
+            if let Some(files) = world.get_resource::<crate::ecs::state::SessionFiles>()
+                && let Err(error) = plan.save_to_file(&files.last_good)
+            {
+                warn!("Failed to keep the saved layout as the last good session: {error}");
+            }
+        });
+    }
     if timed_out {
         info!(
             "Session restore finished: restore window ended with {placed} of {total} saved windows placed ({}); {verdict}",
@@ -538,6 +557,11 @@ fn finish_restore(
     }
     commands.insert_resource(health);
     commands.insert_resource(SaveSoon);
+    commands.queue(|world: &mut bevy::ecs::world::World| {
+        if let Some(config) = world.get_resource::<crate::config::Config>() {
+            config.sticky_float().set_restoring(false);
+        }
+    });
     commands.remove_resource::<SessionRestore>();
     commands.remove_resource::<PaneruState>();
 }
@@ -785,10 +809,19 @@ pub(super) fn restore_window_state(
     restoration: Option<Res<PaneruState>>,
     source: Option<Res<RestoreSource>>,
     time: Res<Time<Virtual>>,
+    mut kinds: Local<KindCache>,
     mut ctx: WindowCtx,
 ) {
     if let Some(session) = session.as_mut() {
-        place_late_windows(session, &mut workspaces, &displays, &apps, &time, &mut ctx);
+        place_late_windows(
+            session,
+            &mut workspaces,
+            &displays,
+            &apps,
+            &time,
+            &mut kinds,
+            &mut ctx,
+        );
         return;
     }
 
@@ -805,7 +838,7 @@ pub(super) fn restore_window_state(
     }
 
     let mut session = SessionRestore::new(restoration.clone(), ctx.config.restore_startup_grace());
-    let current = current_window_identities(&ctx.windows, &apps);
+    let current = current_window_identities(&ctx.windows, &apps, &mut kinds);
     let (matches, ambiguous) = match_windows(&session.slots, &current, &session.assigned);
     for found in &matches {
         session.record(found);
@@ -845,6 +878,7 @@ pub(super) fn restore_window_state(
     if session.complete() {
         finish_restore(&session, false, time.elapsed(), &mut ctx.commands);
     } else {
+        ctx.config.sticky_float().set_restoring(true);
         ctx.commands.insert_resource(session);
     }
 }
@@ -993,9 +1027,10 @@ fn place_late_windows(
     displays: &Query<(Entity, &Display, Has<ActiveDisplayMarker>)>,
     apps: &Query<&Application>,
     time: &Time<Virtual>,
+    kinds: &mut KindCache,
     ctx: &mut WindowCtx,
 ) {
-    let current = current_window_identities(&ctx.windows, apps);
+    let current = current_window_identities(&ctx.windows, apps, kinds);
     let (matches, _) = match_windows(&session.slots, &current, &session.assigned);
     for found in &matches {
         session.record(found);
@@ -1260,24 +1295,47 @@ fn place_window_in_slot(
     format!("into row {} column {}", slot.virtual_index, slot.column + 1)
 }
 
+/// Role and subrole per window, read once: they do not change, and each read
+/// is a round trip to the app.
+pub(crate) type KindCache = HashMap<Entity, (String, String)>;
+
 /// Present windows with what restore compares: ids always, titles and roles
 /// for the softer tiers.
 fn current_window_identities(
     windows: &Windows,
     apps: &Query<&Application>,
+    kinds: &mut KindCache,
 ) -> Vec<CurrentWindowIdentity> {
+    let present: HashSet<Entity> = windows
+        .restore_candidates_iter()
+        .map(|(_, entity, _)| entity)
+        .collect();
+    kinds.retain(|entity, _| present.contains(entity));
     windows
         .restore_candidates_iter()
         .filter_map(|(window, entity, child)| {
             let app = apps.get(child.parent()).ok()?;
+            let (role, subrole) = kinds
+                .entry(entity)
+                .or_insert_with(|| {
+                    (
+                        window.role().unwrap_or_default(),
+                        window.subrole().unwrap_or_default(),
+                    )
+                })
+                .clone();
+            let floating = windows
+                .get_managed(entity)
+                .is_some_and(|(_, _, unmanaged)| unmanaged.is_some());
             Some(CurrentWindowIdentity {
                 entity,
                 window_id: window.id(),
                 pid: window.pid().ok()?,
                 bundle_id: app.bundle_id().unwrap_or_default().clone(),
                 title: window.title().unwrap_or_default(),
-                role: window.role().unwrap_or_default(),
-                subrole: window.subrole().unwrap_or_default(),
+                role,
+                subrole,
+                floating,
             })
         })
         .collect()

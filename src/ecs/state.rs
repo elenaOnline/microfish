@@ -934,7 +934,17 @@ impl SessionFiles {
     pub fn load(&self) -> Option<(PaneruState, SessionSource)> {
         let last_good = || PaneruState::load_from_file(&self.last_good);
         match PaneruState::load_from_file(&self.state) {
-            Some(saved) if !saved.degraded => Some((saved, SessionSource::Saved)),
+            Some(saved) if !saved.degraded => {
+                // The first start of a build with a last-good copy: the saved
+                // session is the only good one there is, so it seeds the copy
+                // before anything can overwrite it.
+                if !self.last_good.exists()
+                    && let Err(error) = saved.save_to_file(&self.last_good)
+                {
+                    warn!("Failed to seed the last good session: {error}");
+                }
+                Some((saved, SessionSource::Saved))
+            }
             Some(saved) => {
                 if let Some(good) = last_good() {
                     info!(
@@ -951,27 +961,47 @@ impl SessionFiles {
     }
 }
 
-/// A session whose restore found fewer than half of its windows counts as
-/// the user's layout after this long in use.
+/// A session whose restore was incomplete counts as the user's layout after
+/// this long in use.
 pub const DEGRADED_ACCEPTED_AFTER: Duration = Duration::from_mins(30);
 
 /// How the last restore went.
+///
+/// - All saved windows placed: the layout is trusted at once.
+/// - Some missing (a partial restore): saves go on as usual (Refresh and
+///   relaunch keep what the user does), but the last-good copy keeps the full
+///   saved layout until the session has been in use for
+///   [`DEGRADED_ACCEPTED_AFTER`].
+/// - Fewer than half placed (a poor restore): saves are also marked
+///   `degraded`, so the next start restores the last-good copy instead.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
 pub struct RestoreHealth {
     degraded_since: Option<Duration>,
+    partial_since: Option<Duration>,
 }
 
 impl RestoreHealth {
     pub fn after_restore(placed: usize, total: usize, now: Duration) -> Self {
         let degraded = total > 0 && placed * 2 < total;
+        let partial = placed < total;
         Self {
             degraded_since: degraded.then_some(now),
+            partial_since: partial.then_some(now),
         }
     }
 
+    fn recent(since: Option<Duration>, now: Duration) -> bool {
+        since.is_some_and(|since| now.saturating_sub(since) < DEGRADED_ACCEPTED_AFTER)
+    }
+
+    /// Saves are marked as coming from a poor restore.
     pub fn is_degraded(&self, now: Duration) -> bool {
-        self.degraded_since
-            .is_some_and(|since| now.saturating_sub(since) < DEGRADED_ACCEPTED_AFTER)
+        Self::recent(self.degraded_since, now)
+    }
+
+    /// Saves may replace the last-good copy.
+    pub fn trusted(&self, now: Duration) -> bool {
+        !Self::recent(self.partial_since, now)
     }
 }
 
@@ -1013,6 +1043,9 @@ pub struct SessionSaver<'w, 's> {
     windows: Windows<'w, 's>,
     apps: Query<'w, 's, &'static Application>,
     session: Option<Res<'w, SessionRestore>>,
+    /// The loaded session before its restore has started (engine start until
+    /// the first restore pass): it is written back as it is.
+    restoration: Option<Res<'w, PaneruState>>,
     health: Option<Res<'w, RestoreHealth>>,
     freeze: Option<Res<'w, SaveFreeze>>,
     files: Option<Res<'w, SessionFiles>>,
@@ -1037,24 +1070,22 @@ impl SessionSaver<'_, '_> {
             return;
         }
 
-        let pending = self.session.is_some();
-        let mut state = match self.session.as_deref() {
-            Some(session) => session.pending_state(&self.windows, &self.apps),
-            None => {
+        let pending = self.session.is_some() || self.restoration.is_some();
+        let mut state = match (self.session.as_deref(), self.restoration.as_deref()) {
+            (Some(session), _) => session.pending_state(&self.windows, &self.apps),
+            (None, Some(loaded)) => loaded.clone(),
+            (None, None) => {
                 PaneruState::extract(&self.workspaces, &self.displays, &self.windows, &self.apps)
             }
         };
         state.timestamp = now_timestamp();
-        state.degraded = !pending
-            && self
-                .health
-                .as_deref()
-                .is_some_and(|health| health.is_degraded(now));
+        let health = self.health.as_deref().copied().unwrap_or_default();
+        state.degraded = !pending && health.is_degraded(now);
         if let Err(error) = state.save_to_file(&files.state) {
             warn!("Failed to save state: {error}");
             return;
         }
-        let last_good = !pending && !state.degraded && kind != SaveKind::Exit;
+        let last_good = !pending && health.trusted(now) && kind != SaveKind::Exit;
         if last_good && let Err(error) = state.save_to_file(&files.last_good) {
             warn!("Failed to save the last good session: {error}");
         }
@@ -1063,7 +1094,9 @@ impl SessionSaver<'_, '_> {
         let note = if pending {
             "the restore is still pending, so the saved layout was written back with the windows placed so far; last good copy left as it was"
         } else if state.degraded {
-            "marked as coming from an incomplete restore; last good copy left as it was"
+            "marked as coming from a poor restore; last good copy left as it was"
+        } else if !health.trusted(now) {
+            "the last restore was incomplete, so the last good copy keeps the full layout for now"
         } else if last_good {
             "also kept as the last good session"
         } else {

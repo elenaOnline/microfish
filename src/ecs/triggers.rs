@@ -1400,6 +1400,13 @@ pub(super) fn apply_window_positions(
             if let Ok(mut entity_commands) = ctx.commands.get_entity(entity) {
                 // Avoid managing window if it's floating.
                 entity_commands.try_insert(Unmanaged::Floating);
+                // Floated by the float toggle's memory: note the identity, so
+                // tiling it later forgets that one even if the title changed.
+                let title = window.title().unwrap_or_default();
+                let bundle_id = app.bundle_id().unwrap_or_default();
+                if ctx.config.sticky_float().remembers(&bundle_id, &title) {
+                    entity_commands.try_insert(crate::config::sticky_float::FloatedAs(title));
+                }
             }
             continue;
         }

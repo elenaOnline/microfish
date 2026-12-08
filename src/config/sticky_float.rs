@@ -29,6 +29,16 @@
 //! for ever. It lives in `floating-windows.json` beside the session file and
 //! is written atomically on every change.
 //!
+//! # Only across a restart
+//!
+//! The memory exists so a restart does not undo a float. It is consulted only
+//! while windows are coming back: for the first two minutes after the engine
+//! starts, and for as long as a session restore is still pending. A window
+//! the user opens later (an hour on, a new terminal that happens to share a
+//! generic title with one floated last week) arrives tiled as usual. Tiling a
+//! window forgets the identity it was floated under, even when its title has
+//! changed since ([`FloatedAs`]).
+//!
 //! # App-wide floating comes only from explicit rules
 //!
 //! "All windows" for an app in Settings > Window Rules is the one place an
@@ -51,12 +61,23 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use bevy::ecs::component::Component;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
 use crate::ecs::title_norm::normalize_title;
+
+/// The title a window was floated under (by the toggle, or on arrival by the
+/// memory), so tiling it forgets that identity even after a title change.
+#[derive(Component, Clone, Debug)]
+pub struct FloatedAs(pub String);
+
+/// How long after the engine starts the memory re-floats arriving windows.
+const RESTART_WINDOW: Duration = Duration::from_mins(2);
 
 /// Most remembered window identities; adding past it drops the oldest.
 pub const MAX_WINDOWS: usize = 64;
@@ -88,6 +109,8 @@ struct Inner {
     recheck: Duration,
     legacy: Mutex<Legacy>,
     windows: Mutex<Option<Vec<Identity>>>,
+    started: Instant,
+    restoring: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -116,7 +139,27 @@ impl StickyFloat {
             recheck,
             legacy: Mutex::new(Legacy::default()),
             windows: Mutex::new(None),
+            started: Instant::now(),
+            restoring: AtomicBool::new(false),
         }))
+    }
+
+    /// Session restore says whether it is still bringing windows back; the
+    /// memory re-floats arriving windows only then (or right after start).
+    pub fn set_restoring(&self, restoring: bool) {
+        self.0.restoring.store(restoring, Ordering::Relaxed);
+    }
+
+    fn bringing_windows_back(&self) -> bool {
+        self.0.started.elapsed() < RESTART_WINDOW || self.0.restoring.load(Ordering::Relaxed)
+    }
+
+    /// Whether the memory (not a legacy whole-app entry) floats this window
+    /// as it arrives now.
+    pub fn remembers(&self, bundle_id: &str, title: &str) -> bool {
+        !bundle_id.is_empty()
+            && self.bringing_windows_back()
+            && self.window_remembered(bundle_id, title)
     }
 
     /// A memory persisted in `dir`, re-reading the legacy file on every look.
@@ -125,13 +168,23 @@ impl StickyFloat {
         Self::new(Some(dir), Duration::ZERO)
     }
 
+    /// As [`Self::in_dir`], for an engine that started `ago`.
+    #[cfg(test)]
+    pub fn in_dir_started(dir: PathBuf, ago: Duration) -> Self {
+        let mut memory = Self::new(Some(dir), Duration::ZERO);
+        if let Some(inner) = Arc::get_mut(&mut memory.0) {
+            inner.started = Instant::now().checked_sub(ago).unwrap_or(inner.started);
+        }
+        memory
+    }
+
     /// Whether a window of `bundle_id` titled `title` floats on arrival: its
     /// app is a legacy whole-app entry, or it has a remembered identity.
     pub fn floats(&self, bundle_id: &str, title: &str) -> bool {
         if bundle_id.is_empty() {
             return false;
         }
-        self.legacy_contains(bundle_id) || self.window_remembered(bundle_id, title)
+        self.legacy_contains(bundle_id) || self.remembers(bundle_id, title)
     }
 
     /// Whether `bundle_id` is a legacy whole-app entry.

@@ -452,6 +452,10 @@ fn refresh_during_a_pending_restore_keeps_the_layout() {
     // Refresh: the engine quits (and saves) while the restore is pending.
     quit(&mut harness);
 
+    assert!(
+        !files.last_good.exists(),
+        "nothing is promoted to last good while the restore is pending"
+    );
     let (written, source) = files.load().expect("session saved on exit");
     assert_eq!(source, SessionSource::Saved);
     assert!(!written.degraded);
@@ -475,10 +479,6 @@ fn refresh_during_a_pending_restore_keeps_the_layout() {
     assert!(
         !ids.contains(&19),
         "a window the session never had is not added to it"
-    );
-    assert!(
-        !files.last_good.exists(),
-        "nothing is promoted to last good while the restore is pending"
     );
 
     // The engine starts again (Refresh) with everything back.
@@ -533,14 +533,110 @@ fn a_poor_restore_never_replaces_the_last_good_session() {
 }
 
 #[test]
-fn a_poor_restore_counts_as_the_layout_after_half_an_hour() {
+fn an_incomplete_restore_counts_as_the_layout_after_half_an_hour() {
     let now = Duration::from_secs(10);
-    let health = RestoreHealth::after_restore(1, 8, now);
-    assert!(health.is_degraded(now));
-    assert!(health.is_degraded(now + Duration::from_mins(29)));
-    assert!(!health.is_degraded(now + Duration::from_mins(31)));
-    assert!(!RestoreHealth::after_restore(4, 8, now).is_degraded(now));
-    assert!(!RestoreHealth::after_restore(0, 0, now).is_degraded(now));
+    let poor = RestoreHealth::after_restore(1, 8, now);
+    assert!(poor.is_degraded(now) && !poor.trusted(now));
+    assert!(poor.is_degraded(now + Duration::from_mins(29)));
+    assert!(!poor.is_degraded(now + Duration::from_mins(31)));
+    assert!(poor.trusted(now + Duration::from_mins(31)));
+    let partial = RestoreHealth::after_restore(7, 8, now);
+    assert!(
+        !partial.is_degraded(now),
+        "a partial restore saves normally"
+    );
+    assert!(
+        !partial.trusted(now),
+        "but does not replace the last good copy yet"
+    );
+    assert!(partial.trusted(now + Duration::from_mins(31)));
+    assert!(RestoreHealth::after_restore(8, 8, now).trusted(now));
+    assert!(RestoreHealth::after_restore(0, 0, now).trusted(now));
+}
+
+#[test]
+fn the_first_poor_restore_after_an_upgrade_keeps_the_layout() {
+    // Upgrading from a build without a last-good copy: only state.json exists.
+    let good = pre_reboot_session();
+    for seeded_by_load in [true, false] {
+        let dir = scratch_dir(&format!("upgrade-{seeded_by_load}"));
+        let files = SessionFiles::in_dir(&dir);
+        good.save_to_file(&files.state).unwrap();
+        let plan = if seeded_by_load {
+            files.load().unwrap().0
+        } else {
+            good.clone()
+        };
+        assert_eq!(files.last_good.exists(), seeded_by_load);
+
+        let mut harness = harness_with_apps().with_state(plan);
+        harness.app.world_mut().insert_resource(files.clone());
+        spawn(
+            &mut harness,
+            &Arrival {
+                app: CHAT,
+                id: 18,
+                title: "Chat",
+            },
+        );
+        harness.advance(Duration::from_secs(125));
+        quit(&mut harness);
+
+        let (next, source) = files.load().unwrap();
+        assert_eq!(
+            source,
+            SessionSource::LastGood,
+            "seeded_by_load={seeded_by_load}"
+        );
+        assert_eq!(
+            next, good,
+            "seeded_by_load={seeded_by_load}: the saved layout survives"
+        );
+        _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn quitting_before_the_restore_starts_writes_the_loaded_session_back() {
+    let dir = scratch_dir("early-quit");
+    let files = SessionFiles::in_dir(&dir);
+    let good = pre_reboot_session();
+    let mut harness = harness_with_apps().with_state(good.clone());
+    harness.app.world_mut().insert_resource(files.clone());
+    // Quit before the first frame: no restore plan exists yet.
+    quit(&mut harness);
+    let written = PaneruState::load_from_file(&files.state).unwrap();
+    assert_eq!(shape_of_saved(&written), shape_of_saved(&good));
+    assert!(!files.last_good.exists());
+    _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_partial_restore_saves_normally_but_keeps_the_full_layout_as_last_good() {
+    let dir = scratch_dir("partial");
+    let files = SessionFiles::in_dir(&dir);
+    let good = pre_reboot_session();
+    let mut harness = harness_with_apps().with_state(good.clone());
+    harness.app.world_mut().insert_resource(files.clone());
+    // Everything but the chat window comes back.
+    for arrival in arrivals().iter().filter(|a| a.id != 18) {
+        spawn(&mut harness, arrival);
+    }
+    harness.advance(Duration::from_secs(125));
+    let saved = PaneruState::load_from_file(&files.state).unwrap();
+    assert!(!saved.degraded);
+    assert_eq!(
+        saved_slots(&saved).len(),
+        8,
+        "7 restored windows and the new one"
+    );
+    assert_eq!(
+        PaneruState::load_from_file(&files.last_good).unwrap(),
+        good,
+        "the last good copy still has the chat window's place"
+    );
+    assert_eq!(files.load().unwrap().1, SessionSource::Saved);
+    _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -596,6 +692,7 @@ mod matching {
             title: title.to_string(),
             role: "AXWindow".to_string(),
             subrole: "AXStandardWindow".to_string(),
+            floating: false,
         }
     }
 
@@ -671,6 +768,26 @@ mod matching {
         let assigned: HashMap<usize, Entity> = HashMap::from([(0, world.spawn_empty().id())]);
         let (found, _) = match_windows(&saved_slots(&state), &current, &assigned);
         assert!(found.is_empty());
+    }
+
+    #[test]
+    fn a_floating_window_is_not_tiled_by_order_alone() {
+        let mut world = World::new();
+        let state = one_row(vec![saved(EDITOR, 1, "old title")]);
+        let mut floated = present(&mut world, EDITOR.0, 5, "new title");
+        floated.floating = true;
+        let (found, _) = match_windows(&saved_slots(&state), &[floated.clone()], &HashMap::new());
+        assert!(
+            found.is_empty(),
+            "floating and only matched by order: left floating"
+        );
+        floated.title = "old title".to_string();
+        let (found, _) = match_windows(&saved_slots(&state), &[floated], &HashMap::new());
+        assert_eq!(
+            found.len(),
+            1,
+            "floating but recognised by title: back in its tile"
+        );
     }
 
     #[test]

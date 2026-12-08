@@ -250,3 +250,23 @@ fn the_memory_is_bounded() {
     assert!(reloaded.floats("com.example", &format!("Window {}", MAX_WINDOWS + 9)));
     assert!(!reloaded.floats("com.other", &format!("Window {}", MAX_WINDOWS + 9)));
 }
+
+#[test]
+fn the_memory_refloats_only_while_windows_are_coming_back() {
+    let dir = Dir::new("restart-window");
+    let fresh = StickyFloat::in_dir(dir.0.clone());
+    assert!(fresh.remember_window("com.example.app", "Inspector"));
+    assert!(
+        fresh.floats("com.example.app", "Inspector"),
+        "right after start"
+    );
+
+    // An hour later, a new window with that title is not floated...
+    let later = StickyFloat::in_dir_started(dir.0.clone(), Duration::from_mins(60));
+    assert!(!later.floats("com.example.app", "Inspector"));
+    // ...unless a session restore is still bringing windows back.
+    later.set_restoring(true);
+    assert!(later.floats("com.example.app", "Inspector"));
+    later.set_restoring(false);
+    assert!(!later.floats("com.example.app", "Inspector"));
+}
